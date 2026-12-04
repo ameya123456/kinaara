@@ -1,0 +1,19 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Kinaara: Development Server",
+      "type": "shell",
+      "command": "npm run dev -- --host 0.0.0.0",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Kinaara: Production Build",
+      "type": "shell",
+      "command": "npm run build",
+      "group": "build",
+      "problemMatcher": []
+    }
+  ]
+}
