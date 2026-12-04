@@ -2,18 +2,24 @@ import { useState } from 'react'
 import { ArrowLeft, ArrowRight, CalendarDays, MapPin, Menu, X } from 'lucide-react'
 
 const recentEventImages = [
-  'WhatsApp Image 2026-12-04 at 1.19.41 PM (1).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.42 PM (1).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.42 PM (2).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.42 PM (3).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.42 PM.jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.43 PM (1).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.43 PM (2).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.43 PM (3).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.43 PM (4).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.43 PM.jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.44 PM (1).jpeg',
-  'WhatsApp Image 2026-12-04 at 1.19.44 PM.jpeg',
+  '0.0.jpeg',
+  '0.1.jpeg',
+  '0.2.jpeg',
+  '0.3.jpeg',
+  '1.0.jpeg',
+  '1.1.jpeg',
+  '1.2.jpeg',
+  '1.3.jpeg',
+  '2.1.jpeg',
+  '2.2.jpeg',
+  '2.3.jpeg',
+  '2.4.jpeg',
+  '2.5.jpeg',
+  '2.6.jpeg',
+  '2.7.jpeg',
+  '2.8.jpeg',
+  '2.9.jpeg',
+  '2.10.jpeg',
 ]
 
 const gatherings = [
@@ -37,6 +43,103 @@ const gatherings = [
 export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [eventIndex, setEventIndex] = useState(0)
+  const [agreedToGuideline, setAgreedToGuideline] = useState(false)
+  const [paymentStatus, setPaymentStatus] = useState('')
+  const [paymentLoading, setPaymentLoading] = useState(false)
+  const [showParticipantForm, setShowParticipantForm] = useState(false)
+  const [participant, setParticipant] = useState({ name: '', age: '', gender: '' })
+
+  const isParticipantValid = participant.name.trim().length >= 2
+    && Number(participant.age) >= 8
+    && Number(participant.age) <= 100
+    && participant.gender
+
+  const reserveSpot = () => {
+    setPaymentStatus('')
+    setShowParticipantForm(true)
+  }
+
+  const startCheckout = async () => {
+    if (!agreedToGuideline || !isParticipantValid || paymentLoading) return
+
+    setPaymentLoading(true)
+    setPaymentStatus('')
+
+    try {
+      const registrationResponse = await fetch('/api/register-participant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: participant.name.trim(),
+          age: Number(participant.age),
+          gender: participant.gender,
+          eventName: '31 January 2027 Kinaara Circle',
+          status: 'payment_pending',
+        }),
+      })
+      const registration = await registrationResponse.json()
+      if (!registrationResponse.ok) throw new Error(registration.error || 'Could not register participant.')
+
+      const orderResponse = await fetch('/api/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: 33000, currency: 'INR', receipt: `kinaara_31jan2027_${registration.participant_id}` }),
+      })
+
+      const order = await orderResponse.json()
+      if (!orderResponse.ok) throw new Error(order.error || 'Could not start checkout.')
+
+      const checkout = new window.Razorpay({
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
+        amount: order.amount,
+        currency: order.currency,
+        name: 'Kinaara',
+        description: '31 January 2027 — Kinaara Circle',
+        order_id: order.order_id,
+        prefill: {
+          name: participant.name.trim(),
+        },
+        theme: { color: '#40242a' },
+        handler: async (payment) => {
+          try {
+            const verificationResponse = await fetch('/api/verify-payment', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ...payment,
+                participant_id: registration.participant_id,
+              }),
+            })
+            const verification = await verificationResponse.json()
+            if (!verificationResponse.ok || !verification.success) {
+              throw new Error(verification.error || 'Payment verification failed.')
+            }
+            setPaymentStatus('Payment successful. Your Kinaara seat is confirmed.')
+          } catch (error) {
+            setPaymentStatus(error.message || 'Payment verification failed.')
+          } finally {
+            setPaymentLoading(false)
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            setPaymentLoading(false)
+            setPaymentStatus('Checkout cancelled. No payment was completed.')
+          },
+        },
+      })
+
+      checkout.on('payment.failed', (response) => {
+        setPaymentLoading(false)
+        setPaymentStatus(response.error?.description || 'Payment failed. Please try again.')
+      })
+
+      checkout.open()
+    } catch (error) {
+      setPaymentLoading(false)
+      setPaymentStatus(error.message || 'Could not start checkout.')
+    }
+  }
 
   const showPreviousEvent = () => {
     setEventIndex((current) => (current - 1 + recentEventImages.length) % recentEventImages.length)
@@ -121,7 +224,7 @@ export default function App() {
             <p className="eyebrow">A circle that happened</p>
             <h2>29 November / Versova</h2>
           </div>
-          <p>Trinity Art Commune</p>
+          <p>Trinity Art Commune<br />Narrators: Aditi Chandanani &amp; Kshitiz Mehta</p>
         </div>
         <div className="event-carousel" aria-roledescription="carousel" aria-label="Photos from the 29 November Kinaara gathering">
           <div className="event-slide">
@@ -157,10 +260,12 @@ export default function App() {
           <img src="https://images.unsplash.com/photo-1527529482837-4698179dc6ce?auto=format&fit=crop&w=1400&q=88" alt="People gathered in warm conversation" />
         </div>
         <div className="story-copy">
-          <p className="eyebrow">The feeling we make</p>
+          <p className="eyebrow">The first circle · 29 November</p>
           <h2>Come closer.<br />Stay awhile.</h2>
-          <blockquote>“I came for the story. I stayed for the feeling that someone was really listening.”</blockquote>
-          <p className="quote-name">Meera, Kinaara circle 04</p>
+          <div className="attendee-reviews">
+            <blockquote>“Looking forward to more meet-ups.”<cite>Komal</cite></blockquote>
+            <blockquote>“Amazing session. Had a great time.”<cite>Shruti</cite></blockquote>
+          </div>
         </div>
       </section>
 
@@ -168,11 +273,85 @@ export default function App() {
         <p className="eyebrow">The next circle</p>
         <h2>Your seat is already open.</h2>
         <div className="event-details">
-          <p><CalendarDays size={17} /> Date announced soon</p>
-          <p><MapPin size={17} /> Versova, Mumbai</p>
+          <p><CalendarDays size={17} /> 31 January 2027 · 4 PM–6 PM</p>
+          <a href="https://www.google.com/maps/search/?api=1&query=Trinity+Art+Commune+Versova+Mumbai" target="_blank" rel="noreferrer"><MapPin size={17} /> Trinity Art Commune, Versova, Mumbai</a>
         </div>
-        <a className="join-button" href="mailto:kinaarasafespace@gmail.com?subject=I%20would%20like%20to%20join%20a%20circle">Request an invitation <ArrowRight size={17} /></a>
+        <button
+          className="join-button checkout-button"
+          type="button"
+          disabled={paymentLoading}
+          onClick={reserveSpot}
+        >
+          Reserve for ₹330 <ArrowRight size={17} />
+        </button>
+        {paymentStatus && <p className="payment-status" role="status">{paymentStatus}</p>}
       </section>
+
+      {showParticipantForm && (
+        <div className="reservation-overlay" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setShowParticipantForm(false)
+        }}>
+          <div className="reservation-modal" role="dialog" aria-modal="true" aria-labelledby="reservation-title">
+            <button className="reservation-close" type="button" aria-label="Close reservation form" onClick={() => setShowParticipantForm(false)}>
+              <X size={20} />
+            </button>
+            <p className="eyebrow">31 January 2027 · 4 PM–6 PM</p>
+            <h2 id="reservation-title">Reserve your seat</h2>
+            <div className="participant-form">
+              <label>
+                <span>Name</span>
+                <input
+                  type="text"
+                  value={participant.name}
+                  onChange={(event) => setParticipant((current) => ({ ...current, name: event.target.value }))}
+                  placeholder="Full name"
+                  autoComplete="name"
+                />
+              </label>
+              <label>
+                <span>Age</span>
+                <input
+                  type="number"
+                  min="8"
+                  max="100"
+                  value={participant.age}
+                  onChange={(event) => setParticipant((current) => ({ ...current, age: event.target.value }))}
+                  placeholder="Age"
+                />
+              </label>
+              <label>
+                <span>Gender</span>
+                <select
+                  value={participant.gender}
+                  onChange={(event) => setParticipant((current) => ({ ...current, gender: event.target.value }))}
+                >
+                  <option value="">Select</option>
+                  <option value="Female">Female</option>
+                  <option value="Male">Male</option>
+                  <option value="Non-binary">Non-binary</option>
+                  <option value="Prefer not to say">Prefer not to say</option>
+                </select>
+              </label>
+            </div>
+            <label className="respect-checkbox">
+              <input
+                type="checkbox"
+                checked={agreedToGuideline}
+                onChange={(event) => setAgreedToGuideline(event.target.checked)}
+              />
+              <span>I agree to be respectful of the narrator and fellow attendees.</span>
+            </label>
+            <button
+              className="join-button checkout-button reservation-pay"
+              type="button"
+              disabled={!isParticipantValid || !agreedToGuideline || paymentLoading}
+              onClick={startCheckout}
+            >
+              {paymentLoading ? 'Opening checkout...' : 'Pay ₹330'} <ArrowRight size={17} />
+            </button>
+          </div>
+        </div>
+      )}
 
       <footer>
         <a className="brand footer-brand" href="#top">KINAARA</a>
