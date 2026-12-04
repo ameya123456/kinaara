@@ -85,6 +85,23 @@ img { display:block; width:100%; }
 .attendee-reviews cite { display:block; margin-top:12px; font-family:'DM Sans',sans-serif; font-size:10px; font-style:normal; text-transform:uppercase; letter-spacing:1.5px; }
 .quote-name { margin:0; font-size:10px; text-transform:uppercase; letter-spacing:1.5px; }
 
+.narrator-reviews { padding:92px 4.5% 110px; background:#faf8f1; }
+.narrator-heading { margin-bottom:36px; }
+.narrator-heading .eyebrow { color:var(--clay); }
+.narrator-heading h2 { margin:0; font-family:'Italiana',serif; font-size:clamp(44px,5vw,64px); font-weight:400; }
+.narrator-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+.narrator-card { min-width:0; }
+.narrator-video { position:relative; aspect-ratio:16/10; overflow:hidden; background:#ddd7cc; }
+.narrator-video img { height:100%; object-fit:cover; filter:saturate(.78); }
+.narrator-video button,.narrator-play { position:absolute; left:50%; top:50%; width:56px; height:56px; display:grid; place-items:center; transform:translate(-50%,-50%); border:0; border-radius:50%; background:rgba(247,242,232,.94); color:var(--ink); text-decoration:none; }
+.narrator-video button:disabled { cursor:default; }
+.narrator-play { transition:transform .2s ease,background .2s ease; }
+.narrator-play:hover { transform:translate(-50%,-50%) scale(1.05); background:#fffaf1; }
+.narrator-meta { padding-top:16px; }
+.narrator-meta p { margin:0 0 6px; color:var(--clay); font-size:10px; text-transform:uppercase; letter-spacing:1.5px; }
+.narrator-meta h3 { margin:0 0 6px; font-family:'Italiana',serif; font-size:24px; font-weight:400; }
+.narrator-meta span { color:#747b73; font-size:11px; }
+
 .join { min-height:390px; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; background:#e9ddd0; }
 .join h2 { font-size:clamp(42px,5vw,62px); }
 .join .eyebrow { color:var(--clay); }
@@ -164,6 +181,9 @@ footer > p { font-size:11px; text-transform:uppercase; letter-spacing:1.2px; }
   .story-copy { min-height:380px; padding:64px 24px; }
   .story-copy blockquote { font-size:21px; }
   .attendee-reviews { grid-template-columns:1fr; gap:0; }
+  .narrator-reviews { padding:72px 20px 80px; }
+  .narrator-grid { grid-template-columns:1fr; gap:30px; }
+  .narrator-heading h2 { font-size:44px; }
   .join { min-height:390px; padding:64px 20px; }
   .event-details { flex-direction:column; gap:12px; }
   .guidelines { grid-template-columns:1fr; gap:10px; }

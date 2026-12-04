@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, MapPin, Menu, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, MapPin, Menu, Play, X } from 'lucide-react'
 
 const recentEventImages = [
   '0.0.jpeg',
@@ -266,6 +266,53 @@ export default function App() {
             <blockquote>“Looking forward to more meet-ups.”<cite>Komal</cite></blockquote>
             <blockquote>“Amazing session. Had a great time.”<cite>Shruti</cite></blockquote>
           </div>
+        </div>
+      </section>
+
+      <section className="narrator-reviews">
+        <div className="narrator-heading">
+          <p className="eyebrow">In their own words</p>
+          <h2>From the narrators</h2>
+        </div>
+        <div className="narrator-grid">
+          {[
+            {
+              name: 'Aditi Chandanani',
+              poster: '/recent-events/1.0.jpeg',
+              videoUrl: 'https://www.instagram.com/s/aGlnaGxpZ2h0OjE3OTYwNzQ0MTE1MjU3MTU4?story_media_id=4041113725514227958_17465877688',
+            },
+            {
+              name: 'Kshitiz Mehta',
+              poster: '/recent-events/2.4.jpeg',
+              videoUrl: 'https://www.instagram.com/reel/DgXb5TeNheu/',
+            },
+          ].map((narrator) => (
+            <article className="narrator-card" key={narrator.name}>
+              <div className="narrator-video">
+                <img src={narrator.poster} alt={`${narrator.name} at the first Kinaara circle`} />
+                {narrator.videoUrl ? (
+                  <a
+                    className="narrator-play"
+                    href={narrator.videoUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Watch video review from ${narrator.name} on Instagram`}
+                  >
+                    <Play size={18} fill="currentColor" />
+                  </a>
+                ) : (
+                  <button type="button" aria-label={`Video review from ${narrator.name}`} disabled>
+                    <Play size={18} fill="currentColor" />
+                  </button>
+                )}
+              </div>
+              <div className="narrator-meta">
+                <p>Narrator</p>
+                <h3>{narrator.name}</h3>
+                <span>{narrator.videoUrl ? 'Watch video review' : 'Video review coming soon'}</span>
+              </div>
+            </article>
+          ))}
         </div>
       </section>
 
