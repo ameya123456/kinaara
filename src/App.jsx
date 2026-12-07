@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import Chatbot from './Chatbot.jsx'
 import { ArrowRight, CalendarDays, Mail, MapPin, Menu, Phone, Play, X } from 'lucide-react'
 
 const recentEventImages = [
@@ -120,7 +121,7 @@ export default function App() {
   }, [upiStage, upiSession])
 
   const isParticipantValid = participant.name.trim().length >= 2
-    && Number(participant.age) >= 8
+    && Number(participant.age) >= 18
     && Number(participant.age) <= 100
     && participant.gender
 
@@ -131,7 +132,7 @@ export default function App() {
 
   const UPI_ID = 'ameya.kanawade-1@okaxis'
   const upiLink = upiSession
-    ? `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent('Ameya Kanawade')}&am=330&cu=INR&tn=${encodeURIComponent(upiSession.reference)}`
+    ? `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent('Ameya Kanawade')}&am=399&cu=INR&tn=${encodeURIComponent(upiSession.reference)}`
     : ''
 
   const registerParticipant = async () => {
@@ -235,7 +236,18 @@ export default function App() {
   }
 
   return (
-    <main>
+    <main id="main-content" tabIndex={-1}>
+      <a
+        className="skip-link"
+        href="#top"
+        onClick={(event) => {
+          event.preventDefault()
+          document.getElementById('main-content')?.focus()
+          document.querySelector('main > section')?.scrollIntoView()
+        }}
+      >
+        Skip to content
+      </a>
       <header className={`header ${page === 'home' ? '' : 'solid'}`}>
         <button className="icon-button menu-button" aria-label="Open menu" onClick={() => setMenuOpen(true)}>
           <Menu size={21} strokeWidth={1.5} />
@@ -253,7 +265,7 @@ export default function App() {
         <a className="nav-join" href="#join">Join a circle <ArrowRight size={15} /></a>
       </header>
 
-      <div className={`menu-drawer ${menuOpen ? 'open' : ''}`} aria-hidden={!menuOpen}>
+      <div className={`menu-drawer ${menuOpen ? 'open' : ''}`} aria-hidden={!menuOpen} inert={!menuOpen}>
         <button className="icon-button close-button" aria-label="Close menu" onClick={() => setMenuOpen(false)}><X size={22} /></button>
         <nav>
           <a href="#gathering" onClick={() => setMenuOpen(false)}>The gathering</a>
@@ -289,7 +301,8 @@ export default function App() {
           <p><CalendarDays size={17} /> 4 PM–6 PM</p>
           <a href="https://www.google.com/maps/search/?api=1&query=Trinity+Art+Commune+Versova+Mumbai" target="_blank" rel="noreferrer"><MapPin size={17} /> Trinity Art Commune, Versova, Mumbai</a>
         </div>
-        <a className="join-button" href="#join">Reserve for ₹330 <ArrowRight size={17} /></a>
+        <p className="cafe-note">Café attached to the studio for food &amp; beverages.</p>
+        <a className="join-button" href="#join">Reserve for ₹399 <ArrowRight size={17} /></a>
       </section>
       )}
 
@@ -432,13 +445,14 @@ export default function App() {
           <p><CalendarDays size={17} /> 31 January 2027 · 4 PM–6 PM</p>
           <a href="https://www.google.com/maps/search/?api=1&query=Trinity+Art+Commune+Versova+Mumbai" target="_blank" rel="noreferrer"><MapPin size={17} /> Trinity Art Commune, Versova, Mumbai</a>
         </div>
+        <p className="cafe-note">Café attached to the studio for food &amp; beverages.</p>
         <button
           className="join-button checkout-button"
           type="button"
           disabled={paymentLoading}
           onClick={reserveSpot}
         >
-          Reserve for ₹330 <ArrowRight size={17} />
+          Reserve for ₹399 <ArrowRight size={17} />
         </button>
         {paymentStatus && <p className="payment-status" role="status">{paymentStatus}</p>}
       </section>
@@ -491,7 +505,7 @@ export default function App() {
                 <span>Age</span>
                 <input
                   type="number"
-                  min="8"
+                  min="18"
                   max="100"
                   value={participant.age}
                   onChange={(event) => setParticipant((current) => ({ ...current, age: event.target.value }))}
@@ -540,7 +554,7 @@ export default function App() {
             {(!isParticipantValid || !agreedToGuideline || !photoConsent) && (
               <p className="form-hint" role="status">
                 To continue: {[
-                  !isParticipantValid && 'fill in your name, age (8–100) and gender',
+                  !isParticipantValid && 'fill in your name, age (18+) and gender',
                   (!agreedToGuideline || !photoConsent) && 'tick both boxes above',
                 ].filter(Boolean).join(' and ')}.
               </p>
@@ -556,13 +570,13 @@ export default function App() {
                 disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || paymentLoading}
                 onClick={startCheckout}
               >
-                {paymentLoading ? 'Opening checkout...' : 'Pay ₹330'} <ArrowRight size={17} />
+                {paymentLoading ? 'Opening checkout...' : 'Pay ₹399'} <ArrowRight size={17} />
               </button>
             ) : (
               <div className="upi-panel">
-                <img src="/upi-qr.png" alt="UPI QR code to pay Ameya Kanawade ₹330" />
+                <img src="/upi-qr.png" alt="UPI QR code to pay Ameya Kanawade ₹399" />
                 <div className="upi-details">
-                  <p>Scan with any UPI app and pay <strong>₹330</strong>.</p>
+                  <p>Scan with any UPI app and pay <strong>₹399</strong>.</p>
                   <p className="upi-id">UPI ID: <strong>{UPI_ID}</strong> <button type="button" onClick={copyUpiId}>{upiCopied ? 'Copied' : 'Copy'}</button></p>
                   <p>UPI number: <strong>9152414173</strong></p>
                   {upiStage === 'idle' ? (
@@ -598,6 +612,8 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <Chatbot />
 
       <footer>
         <a className="brand footer-brand" href="#top">KINAARA</a>

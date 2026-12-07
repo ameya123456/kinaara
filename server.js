@@ -16,7 +16,7 @@ const payuSalt = process.env.PAYU_SALT
 const payuUrl = process.env.PAYU_ENV === 'production' ? 'https://secure.payu.in/_payment' : 'https://test.payu.in/_payment'
 const baseUrl = (process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, '')
 const participants = new Map()
-const EVENT_AMOUNT = '330.00'
+const EVENT_AMOUNT = '399.00'
 const PRODUCT_INFO = '31 January 2027 Kinaara Circle'
 
 app.use(express.json())
@@ -110,8 +110,8 @@ app.post('/api/register-participant', async (request, response) => {
   const gender = String(request.body?.gender || '').trim()
   const eventName = String(request.body?.eventName || '31 January 2027 Kinaara Circle')
 
-  if (name.length < 2 || !Number.isInteger(age) || age < 8 || age > 100 || !gender) {
-    return response.status(400).json({ error: 'Please provide a valid name, age, and gender.' })
+  if (name.length < 2 || !Number.isInteger(age) || age < 18 || age > 100 || !gender) {
+    return response.status(400).json({ error: 'Please provide a valid name, gender and an age of 18 or above.' })
   }
 
   const photoConsent = request.body?.photoConsent === true
