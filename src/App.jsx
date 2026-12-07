@@ -427,7 +427,7 @@ export default function App() {
       {page === 'join' && (
       <section className="join" id="join">
         <p className="eyebrow">The next circle</p>
-        <h2>Your seat is already open.</h2>
+        <h2>Save your seat at the next circle</h2>
         <div className="event-details">
           <p><CalendarDays size={17} /> 31 January 2027 · 4 PM–6 PM</p>
           <a href="https://www.google.com/maps/search/?api=1&query=Trinity+Art+Commune+Versova+Mumbai" target="_blank" rel="noreferrer"><MapPin size={17} /> Trinity Art Commune, Versova, Mumbai</a>
