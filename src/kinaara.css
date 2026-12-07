@@ -321,3 +321,6 @@ body { font-size:16px; line-height:1.6; }
   .upi-app-link { display:inline-block; }
 }
 @media (hover:none) { .upi-app-link { display:inline-block; } }
+
+.upi-app-link { display:inline-block; margin:6px 0 14px; padding:10px 16px; border:1px solid var(--ink); text-decoration:none; font-size:14px; }
+.upi-app-link:hover { background:var(--ink); color:#fff; }
