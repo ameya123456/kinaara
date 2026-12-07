@@ -64,6 +64,10 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [agreedToGuideline, setAgreedToGuideline] = useState(false)
   const [photoConsent, setPhotoConsent] = useState(false)
+  const [payMethod, setPayMethod] = useState('payu')
+  const [utr, setUtr] = useState('')
+  const [upiCopied, setUpiCopied] = useState(false)
+  const [upiError, setUpiError] = useState('')
   const [paymentStatus, setPaymentStatus] = useState('')
   const [paymentLoading, setPaymentLoading] = useState(false)
   const [showParticipantForm, setShowParticipantForm] = useState(false)
@@ -107,6 +111,60 @@ export default function App() {
     setShowParticipantForm(true)
   }
 
+  const UPI_ID = 'ameya.kanawade-1@okaxis'
+  const upiLink = `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent('Ameya Kanawade')}&am=330&cu=INR&tn=${encodeURIComponent('Kinaara 31 Jan 2027')}`
+  const isUtrValid = /^\d{12}$/.test(utr.trim())
+
+  const registerParticipant = async () => {
+    const registrationResponse = await fetch('/api/register-participant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: participant.name.trim(),
+        age: Number(participant.age),
+        gender: participant.gender,
+        eventName: '31 January 2027 Kinaara Circle',
+        status: 'payment_pending',
+        photoConsent,
+      }),
+    })
+    const registration = await registrationResponse.json()
+    if (!registrationResponse.ok) throw new Error(registration.error || 'Could not register participant.')
+    return registration
+  }
+
+  const copyUpiId = async () => {
+    try {
+      await navigator.clipboard.writeText(UPI_ID)
+      setUpiCopied(true)
+      setTimeout(() => setUpiCopied(false), 2000)
+    } catch {
+      setUpiCopied(false)
+    }
+  }
+
+  const submitUpiPayment = async () => {
+    if (!agreedToGuideline || !photoConsent || !isParticipantValid || !isUtrValid || paymentLoading) return
+    setPaymentLoading(true)
+    setPaymentStatus('')
+    try {
+      const registration = await registerParticipant()
+      const response = await fetch('/api/upi-payment', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ participant_id: registration.participant_id, utr: utr.trim() }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not submit UPI payment.')
+      setShowParticipantForm(false)
+      setPaymentStatus('Thank you! We received your UPI reference and will confirm your seat shortly.')
+    } catch (error) {
+      setUpiError(error.message || 'Could not submit UPI payment.')
+    } finally {
+      setPaymentLoading(false)
+    }
+  }
+
   const startCheckout = async () => {
     if (!agreedToGuideline || !photoConsent || !isParticipantValid || paymentLoading) return
 
@@ -114,20 +172,7 @@ export default function App() {
     setPaymentStatus('')
 
     try {
-      const registrationResponse = await fetch('/api/register-participant', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: participant.name.trim(),
-          age: Number(participant.age),
-          gender: participant.gender,
-          eventName: '31 January 2027 Kinaara Circle',
-          status: 'payment_pending',
-          photoConsent,
-        }),
-      })
-      const registration = await registrationResponse.json()
-      if (!registrationResponse.ok) throw new Error(registration.error || 'Could not register participant.')
+      const registration = await registerParticipant()
 
       const orderResponse = await fetch('/api/create-order', {
         method: 'POST',
@@ -458,14 +503,43 @@ export default function App() {
                 </span>
               </label>
             </div>
-            <button
-              className="join-button checkout-button reservation-pay"
-              type="button"
-              disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || paymentLoading}
-              onClick={startCheckout}
-            >
-              {paymentLoading ? 'Opening checkout...' : 'Pay ₹330'} <ArrowRight size={17} />
-            </button>
+            <div className="pay-methods" role="tablist" aria-label="Payment method">
+              <button type="button" role="tab" aria-selected={payMethod === 'payu'} className={payMethod === 'payu' ? 'active' : ''} onClick={() => setPayMethod('payu')}>Card / Net banking</button>
+              <button type="button" role="tab" aria-selected={payMethod === 'upi'} className={payMethod === 'upi' ? 'active' : ''} onClick={() => { setPayMethod('upi'); setUpiError('') }}>Pay with UPI</button>
+            </div>
+            {payMethod === 'payu' ? (
+              <button
+                className="join-button checkout-button reservation-pay"
+                type="button"
+                disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || paymentLoading}
+                onClick={startCheckout}
+              >
+                {paymentLoading ? 'Opening checkout...' : 'Pay ₹330'} <ArrowRight size={17} />
+              </button>
+            ) : (
+              <div className="upi-panel">
+                <img src="/upi-qr.png" alt="UPI QR code to pay Ameya Kanawade ₹330" />
+                <div className="upi-details">
+                  <p>Scan with any UPI app and pay <strong>₹330</strong>.</p>
+                  <p className="upi-id">UPI ID: <strong>{UPI_ID}</strong> <button type="button" onClick={copyUpiId}>{upiCopied ? 'Copied' : 'Copy'}</button></p>
+                  <p>UPI number: <strong>9152414173</strong></p>
+                  <a className="upi-app-link" href={upiLink}>Open UPI app (mobile)</a>
+                  <label className="upi-utr">
+                    <span>12-digit UPI reference (UTR) after paying</span>
+                    <input type="text" inputMode="numeric" maxLength={12} value={utr} onChange={(event) => setUtr(event.target.value.replace(/\D/g, ''))} placeholder="e.g. 412345678901" />
+                  </label>
+                  {upiError && <p className="payment-status" role="alert">{upiError}</p>}
+                  <button
+                    className="join-button checkout-button"
+                    type="button"
+                    disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || !isUtrValid || paymentLoading}
+                    onClick={submitUpiPayment}
+                  >
+                    {paymentLoading ? 'Submitting...' : 'I have paid'} <ArrowRight size={17} />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

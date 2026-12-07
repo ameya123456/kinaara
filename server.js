@@ -76,6 +76,27 @@ ensureParticipantTable().catch((error) => {
   console.error('Could not initialize participant table:', error.message)
 })
 
+async function loadParticipant(id) {
+  if (!id) return null
+  const cached = participants.get(id)
+  if (cached) return cached
+  if (!pool) return null
+  try {
+    const { rows } = await pool.query(
+      'SELECT name, age, gender, event_name, status, order_id FROM kinaara_participants WHERE id = $1',
+      [id],
+    )
+    if (!rows[0]) return null
+    const row = rows[0]
+    const participant = { name: row.name, age: row.age, gender: row.gender, eventName: row.event_name, status: row.status, txnid: row.order_id }
+    participants.set(id, participant)
+    return participant
+  } catch (error) {
+    console.error('Could not load participant:', error.message)
+    return null
+  }
+}
+
 app.post('/api/register-participant', async (request, response) => {
   const name = String(request.body?.name || '').trim()
   const age = Number(request.body?.age)
@@ -108,10 +129,37 @@ app.post('/api/register-participant', async (request, response) => {
   }
 })
 
-app.post('/api/create-order', (request, response) => {
+app.post('/api/upi-payment', async (request, response) => {
+  const participantId = request.body?.participant_id
+  const utr = String(request.body?.utr || '').trim()
+  const participant = await loadParticipant(participantId)
+  if (!participant) return response.status(400).json({ error: 'Unknown participant.' })
+  if (!/^\d{12}$/.test(utr)) return response.status(400).json({ error: 'Enter a valid 12-digit UPI reference.' })
+
+  participant.status = 'upi_pending_verification'
+  participant.paymentId = utr
+  try {
+    if (pool) {
+      await pool.query(`
+        UPDATE kinaara_participants
+        SET status = 'upi_pending_verification', payment_id = $2, order_id = 'upi', updated_at = NOW()
+        WHERE id = $1
+      `, [participantId, utr])
+    }
+    await appendToGoogleSheet([
+      new Date().toISOString(), participant.name, participant.age, participant.gender,
+      participant.eventName, 'upi_pending_verification', utr,
+    ])
+  } catch (error) {
+    console.error('Could not persist UPI payment:', error.message)
+  }
+  return response.json({ success: true })
+})
+
+app.post('/api/create-order', async (request, response) => {
   if (!payuKey || !payuSalt) return response.status(500).json({ error: 'PayU is not configured.' })
 
-  const participant = participants.get(request.body?.participant_id)
+  const participant = await loadParticipant(request.body?.participant_id)
   if (!participant) return response.status(400).json({ error: 'Unknown participant.' })
 
   const txnid = `kin${Date.now()}${crypto.randomBytes(3).toString('hex')}`
@@ -129,6 +177,13 @@ app.post('/api/create-order', (request, response) => {
   }
   fields.hash = sha512(`${fields.key}|${txnid}|${fields.amount}|${fields.productinfo}|${fields.firstname}|${fields.email}|${fields.udf1}||||||||||${payuSalt}`)
   participant.txnid = txnid
+  if (pool) {
+    try {
+      await pool.query('UPDATE kinaara_participants SET order_id = $2, updated_at = NOW() WHERE id = $1', [request.body.participant_id, txnid])
+    } catch (error) {
+      console.error('Could not save transaction id:', error.message)
+    }
+  }
   return response.json({ action: payuUrl, fields })
 })
 
@@ -143,7 +198,7 @@ app.post('/api/payu/callback', async (request, response) => {
   const valid = received.length === expected.length && crypto.timingSafeEqual(received, expected)
 
   const participantId = body.udf1
-  const participant = participants.get(participantId)
+  const participant = await loadParticipant(participantId)
   if (!valid || !participant || participant.txnid !== body.txnid || body.amount !== EVENT_AMOUNT) {
     return response.redirect(303, '/?payment=failed')
   }
