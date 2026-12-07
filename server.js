@@ -130,35 +130,78 @@ app.post('/api/register-participant', async (request, response) => {
     }
 
     await appendToGoogleSheet([new Date().toISOString(), name, age, gender, eventName, 'payment_pending', participantId])
-    return response.json({ participant_id: participantId })
+    return response.json({ participant_id: participantId, reference: `KIN-${participantId.slice(0, 6).toUpperCase()}` })
   } catch (error) {
     return response.status(500).json({ error: 'Could not register participant.' })
   }
 })
 
+async function markPaid(participantId, participant) {
+  participant.status = 'paid'
+  if (pool) {
+    await pool.query("UPDATE kinaara_participants SET status = 'paid', updated_at = NOW() WHERE id = $1", [participantId])
+  }
+  await appendToGoogleSheet([
+    new Date().toISOString(), participant.name, participant.age, participant.gender,
+    participant.eventName, 'paid', participant.paymentId,
+  ])
+}
+
 app.post('/api/upi-payment', async (request, response) => {
   const participantId = request.body?.participant_id
-  const utr = String(request.body?.utr || '').trim()
   const participant = await loadParticipant(participantId)
   if (!participant) return response.status(400).json({ error: 'Unknown participant.' })
-  if (!/^\d{12}$/.test(utr)) return response.status(400).json({ error: 'Enter a valid 12-digit UPI reference.' })
+  if (participant.status === 'paid') return response.json({ success: true })
 
+  const reference = `KIN-${participantId.slice(0, 6).toUpperCase()}`
   participant.status = 'upi_pending_verification'
-  participant.paymentId = utr
+  participant.paymentId = reference
   try {
     if (pool) {
       await pool.query(`
         UPDATE kinaara_participants
         SET status = 'upi_pending_verification', payment_id = $2, payment_mode = 'upi_manual', updated_at = NOW()
         WHERE id = $1
-      `, [participantId, utr])
+      `, [participantId, reference])
     }
-    await appendToGoogleSheet([
-      new Date().toISOString(), participant.name, participant.age, participant.gender,
-      participant.eventName, 'upi_pending_verification', utr,
-    ])
   } catch (error) {
     console.error('Could not persist UPI payment:', error.message)
+  }
+  return response.json({ success: true, reference })
+})
+
+app.get('/api/payment-status/:id', async (request, response) => {
+  const participant = await loadParticipant(request.params.id)
+  if (!participant) return response.status(404).json({ error: 'Unknown participant.' })
+  return response.json({ status: participant.status })
+})
+
+app.post('/api/admin/confirm-upi', async (request, response) => {
+  const adminToken = process.env.ADMIN_TOKEN
+  const provided = Buffer.from(String(request.get('x-admin-token') || ''))
+  const expected = Buffer.from(adminToken || '')
+  if (!adminToken) return response.status(503).json({ error: 'Admin confirmation is not configured.' })
+  if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+    return response.status(401).json({ error: 'Unauthorized.' })
+  }
+
+  const reference = String(request.body?.reference || '').trim().toUpperCase()
+  if (!/^KIN-[0-9A-F]{6}$/.test(reference)) return response.status(400).json({ error: 'Invalid reference.' })
+  if (!pool) return response.status(500).json({ error: 'Database is not configured.' })
+
+  const { rows } = await pool.query(
+    "SELECT id FROM kinaara_participants WHERE payment_mode = 'upi_manual' AND payment_id = $1 AND status = 'upi_pending_verification'",
+    [reference],
+  )
+  if (rows.length !== 1) return response.status(404).json({ error: 'No single pending UPI payment matches that reference.' })
+
+  const participant = await loadParticipant(rows[0].id)
+  participant.paymentId = reference
+  try {
+    await markPaid(rows[0].id, participant)
+  } catch (error) {
+    console.error('Could not confirm UPI payment:', error.message)
+    return response.status(500).json({ error: 'Could not confirm payment.' })
   }
   return response.json({ success: true })
 })

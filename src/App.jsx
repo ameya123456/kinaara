@@ -65,7 +65,8 @@ export default function App() {
   const [agreedToGuideline, setAgreedToGuideline] = useState(false)
   const [photoConsent, setPhotoConsent] = useState(false)
   const [payMethod, setPayMethod] = useState('payu')
-  const [utr, setUtr] = useState('')
+  const [upiSession, setUpiSession] = useState(null)
+  const [upiStage, setUpiStage] = useState('idle')
   const [upiCopied, setUpiCopied] = useState(false)
   const [upiError, setUpiError] = useState('')
   const [paymentStatus, setPaymentStatus] = useState('')
@@ -101,6 +102,23 @@ export default function App() {
     document.title = titles[page]
   }, [page])
 
+  useEffect(() => {
+    if (upiStage !== 'waiting' || !upiSession) return undefined
+    const timer = setInterval(async () => {
+      try {
+        const response = await fetch(`/api/payment-status/${upiSession.id}`)
+        const result = await response.json()
+        if (result.status === 'paid') {
+          setUpiStage('success')
+          setPaymentStatus('Payment successful. Your Kinaara seat is confirmed.')
+        }
+      } catch {
+        // keep polling
+      }
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [upiStage, upiSession])
+
   const isParticipantValid = participant.name.trim().length >= 2
     && Number(participant.age) >= 8
     && Number(participant.age) <= 100
@@ -112,8 +130,9 @@ export default function App() {
   }
 
   const UPI_ID = 'ameya.kanawade-1@okaxis'
-  const upiLink = `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent('Ameya Kanawade')}&am=330&cu=INR&tn=${encodeURIComponent('Kinaara 31 Jan 2027')}`
-  const isUtrValid = /^\d{12}$/.test(utr.trim())
+  const upiLink = upiSession
+    ? `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent('Ameya Kanawade')}&am=330&cu=INR&tn=${encodeURIComponent(upiSession.reference)}`
+    : ''
 
   const registerParticipant = async () => {
     const registrationResponse = await fetch('/api/register-participant', {
@@ -143,21 +162,36 @@ export default function App() {
     }
   }
 
-  const submitUpiPayment = async () => {
-    if (!agreedToGuideline || !photoConsent || !isParticipantValid || !isUtrValid || paymentLoading) return
+  const startUpi = async () => {
+    if (!agreedToGuideline || !photoConsent || !isParticipantValid || paymentLoading) return
     setPaymentLoading(true)
-    setPaymentStatus('')
+    setUpiError('')
     try {
       const registration = await registerParticipant()
+      setUpiSession({ id: registration.participant_id, reference: registration.reference })
+      setUpiStage('pay')
+    } catch (error) {
+      setUpiError(error.message || 'Could not start UPI payment.')
+    } finally {
+      setPaymentLoading(false)
+    }
+  }
+
+  const confirmUpiPaid = async () => {
+    if (!upiSession || paymentLoading) return
+    setPaymentLoading(true)
+    setUpiError('')
+    try {
       const response = await fetch('/api/upi-payment', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ participant_id: registration.participant_id, utr: utr.trim() }),
+        body: JSON.stringify({ participant_id: upiSession.id }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Could not submit UPI payment.')
+      setUpiStage('waiting')
       setShowParticipantForm(false)
-      setPaymentStatus('Thank you! We received your UPI reference and will confirm your seat shortly.')
+      setPaymentStatus(`Waiting for your UPI payment (ref ${upiSession.reference}) to be confirmed. Keep this page open.`)
     } catch (error) {
       setUpiError(error.message || 'Could not submit UPI payment.')
     } finally {
@@ -523,20 +557,33 @@ export default function App() {
                   <p>Scan with any UPI app and pay <strong>₹330</strong>.</p>
                   <p className="upi-id">UPI ID: <strong>{UPI_ID}</strong> <button type="button" onClick={copyUpiId}>{upiCopied ? 'Copied' : 'Copy'}</button></p>
                   <p>UPI number: <strong>9152414173</strong></p>
-                  <a className="upi-app-link" href={upiLink}>Open UPI app (mobile)</a>
-                  <label className="upi-utr">
-                    <span>12-digit UPI reference (UTR) after paying</span>
-                    <input type="text" inputMode="numeric" maxLength={12} value={utr} onChange={(event) => setUtr(event.target.value.replace(/\D/g, ''))} placeholder="e.g. 412345678901" />
-                  </label>
-                  {upiError && <p className="payment-status" role="alert">{upiError}</p>}
-                  <button
-                    className="join-button checkout-button"
-                    type="button"
-                    disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || !isUtrValid || paymentLoading}
-                    onClick={submitUpiPayment}
-                  >
-                    {paymentLoading ? 'Submitting...' : 'I have paid'} <ArrowRight size={17} />
-                  </button>
+                  {upiStage === 'idle' ? (
+                    <>
+                      {upiError && <p className="payment-status" role="alert">{upiError}</p>}
+                      <button
+                        className="join-button checkout-button"
+                        type="button"
+                        disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || paymentLoading}
+                        onClick={startUpi}
+                      >
+                        {paymentLoading ? 'Please wait...' : 'Continue with UPI'} <ArrowRight size={17} />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <p>Add this note when paying: <strong>{upiSession?.reference}</strong></p>
+                      <a className="upi-app-link" href={upiLink}>Open UPI app (mobile)</a>
+                      {upiError && <p className="payment-status" role="alert">{upiError}</p>}
+                      <button
+                        className="join-button checkout-button"
+                        type="button"
+                        disabled={paymentLoading}
+                        onClick={confirmUpiPaid}
+                      >
+                        {paymentLoading ? 'Submitting...' : 'I have paid'} <ArrowRight size={17} />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             )}
