@@ -44,6 +44,7 @@ async function ensureParticipantTable() {
       event_name TEXT NOT NULL,
       status TEXT NOT NULL,
       photo_consent BOOLEAN NOT NULL DEFAULT FALSE,
+      payment_mode TEXT,
       payment_id TEXT,
       order_id TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -51,6 +52,8 @@ async function ensureParticipantTable() {
     )
   `)
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS photo_consent BOOLEAN NOT NULL DEFAULT FALSE')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS payment_mode TEXT')
+  await pool.query("UPDATE kinaara_participants SET payment_mode = 'upi_manual' WHERE order_id = 'upi' AND payment_mode IS NULL")
 }
 
 async function appendToGoogleSheet(row) {
@@ -142,7 +145,7 @@ app.post('/api/upi-payment', async (request, response) => {
     if (pool) {
       await pool.query(`
         UPDATE kinaara_participants
-        SET status = 'upi_pending_verification', payment_id = $2, order_id = 'upi', updated_at = NOW()
+        SET status = 'upi_pending_verification', payment_id = $2, order_id = 'upi', payment_mode = 'upi_manual', updated_at = NOW()
         WHERE id = $1
       `, [participantId, utr])
     }
@@ -179,7 +182,7 @@ app.post('/api/create-order', async (request, response) => {
   participant.txnid = txnid
   if (pool) {
     try {
-      await pool.query('UPDATE kinaara_participants SET order_id = $2, updated_at = NOW() WHERE id = $1', [request.body.participant_id, txnid])
+      await pool.query("UPDATE kinaara_participants SET order_id = $2, payment_mode = 'payu', updated_at = NOW() WHERE id = $1", [request.body.participant_id, txnid])
     } catch (error) {
       console.error('Could not save transaction id:', error.message)
     }
@@ -210,9 +213,9 @@ app.post('/api/payu/callback', async (request, response) => {
     if (pool) {
       await pool.query(`
         UPDATE kinaara_participants
-        SET status = 'paid', payment_id = $2, order_id = $3, updated_at = NOW()
+        SET status = 'paid', payment_id = $2, order_id = $3, payment_mode = $4, updated_at = NOW()
         WHERE id = $1
-      `, [participantId, body.mihpayid, body.txnid])
+      `, [participantId, body.mihpayid, body.txnid, body.mode ? `payu_${String(body.mode).toLowerCase()}` : 'payu'])
     }
     await appendToGoogleSheet([
       new Date().toISOString(), participant.name, participant.age, participant.gender,
