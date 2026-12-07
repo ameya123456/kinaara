@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, MapPin, Menu, Play, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowRight, CalendarDays, Mail, MapPin, Menu, Phone, Play, X } from 'lucide-react'
 
 const recentEventImages = [
   '0.0.jpeg',
@@ -22,6 +22,17 @@ const recentEventImages = [
   '2.10.jpeg',
 ]
 
+const pastEvents = [
+  {
+    id: '2026-11-29',
+    label: '29 November · Versova',
+    title: '29 November / Versova',
+    venue: 'Trinity Art Commune',
+    narrators: 'Aditi Chandanani & Kshitiz Mehta',
+    images: recentEventImages,
+  },
+]
+
 const gatherings = [
   {
     number: '01',
@@ -40,14 +51,51 @@ const gatherings = [
   },
 ]
 
+const pages = ['home', 'gathering', 'stories', 'about', 'join', 'contact']
+const getPage = () => {
+  const name = window.location.hash.replace('#', '')
+  return pages.includes(name) ? name : 'home'
+}
+
 export default function App() {
+  const [page, setPage] = useState(getPage)
+  const [selectedEventId, setSelectedEventId] = useState(pastEvents[0].id)
+  const selectedEvent = pastEvents.find((event) => event.id === selectedEventId) || pastEvents[0]
   const [menuOpen, setMenuOpen] = useState(false)
-  const [eventIndex, setEventIndex] = useState(0)
   const [agreedToGuideline, setAgreedToGuideline] = useState(false)
+  const [photoConsent, setPhotoConsent] = useState(false)
   const [paymentStatus, setPaymentStatus] = useState('')
   const [paymentLoading, setPaymentLoading] = useState(false)
   const [showParticipantForm, setShowParticipantForm] = useState(false)
   const [participant, setParticipant] = useState({ name: '', age: '', gender: '' })
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setPage(getPage())
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', onHashChange)
+    const result = new URLSearchParams(window.location.search).get('payment')
+    if (result === 'success') setPaymentStatus('Payment successful. Your Kinaara seat is confirmed.')
+    if (result === 'failed') setPaymentStatus('Payment was not completed. Please try again.')
+    if (result) {
+      window.history.replaceState(null, '', `/${window.location.hash || '#join'}`)
+      setPage('join')
+    }
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  useEffect(() => {
+    const titles = {
+      home: 'Kinaara — Safe Space Storytelling Circles in Mumbai',
+      gathering: 'The Gathering — Kinaara Storytelling Circle',
+      stories: 'Stories from Our Circles — Kinaara Mumbai',
+      about: 'About Kinaara — A Space for Being Heard',
+      join: 'Join a Circle — Reserve Your Seat | Kinaara',
+      contact: 'Contact Kinaara — Ameya & Aditi',
+    }
+    document.title = titles[page]
+  }, [page])
 
   const isParticipantValid = participant.name.trim().length >= 2
     && Number(participant.age) >= 8
@@ -60,7 +108,7 @@ export default function App() {
   }
 
   const startCheckout = async () => {
-    if (!agreedToGuideline || !isParticipantValid || paymentLoading) return
+    if (!agreedToGuideline || !photoConsent || !isParticipantValid || paymentLoading) return
 
     setPaymentLoading(true)
     setPaymentStatus('')
@@ -75,6 +123,7 @@ export default function App() {
           gender: participant.gender,
           eventName: '31 January 2027 Kinaara Circle',
           status: 'payment_pending',
+          photoConsent,
         }),
       })
       const registration = await registrationResponse.json()
@@ -83,75 +132,32 @@ export default function App() {
       const orderResponse = await fetch('/api/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: 33000, currency: 'INR', receipt: `kinaara_31jan2027_${registration.participant_id}` }),
+        body: JSON.stringify({ participant_id: registration.participant_id }),
       })
-
       const order = await orderResponse.json()
       if (!orderResponse.ok) throw new Error(order.error || 'Could not start checkout.')
 
-      const checkout = new window.Razorpay({
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
-        amount: order.amount,
-        currency: order.currency,
-        name: 'Kinaara',
-        description: '31 January 2027 — Kinaara Circle',
-        order_id: order.order_id,
-        prefill: {
-          name: participant.name.trim(),
-        },
-        theme: { color: '#40242a' },
-        handler: async (payment) => {
-          try {
-            const verificationResponse = await fetch('/api/verify-payment', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ...payment,
-                participant_id: registration.participant_id,
-              }),
-            })
-            const verification = await verificationResponse.json()
-            if (!verificationResponse.ok || !verification.success) {
-              throw new Error(verification.error || 'Payment verification failed.')
-            }
-            setPaymentStatus('Payment successful. Your Kinaara seat is confirmed.')
-          } catch (error) {
-            setPaymentStatus(error.message || 'Payment verification failed.')
-          } finally {
-            setPaymentLoading(false)
-          }
-        },
-        modal: {
-          ondismiss: () => {
-            setPaymentLoading(false)
-            setPaymentStatus('Checkout cancelled. No payment was completed.')
-          },
-        },
+      const form = document.createElement('form')
+      form.method = 'POST'
+      form.action = order.action
+      Object.entries(order.fields).forEach(([name, value]) => {
+        const input = document.createElement('input')
+        input.type = 'hidden'
+        input.name = name
+        input.value = value
+        form.appendChild(input)
       })
-
-      checkout.on('payment.failed', (response) => {
-        setPaymentLoading(false)
-        setPaymentStatus(response.error?.description || 'Payment failed. Please try again.')
-      })
-
-      checkout.open()
+      document.body.appendChild(form)
+      form.submit()
     } catch (error) {
       setPaymentLoading(false)
       setPaymentStatus(error.message || 'Could not start checkout.')
     }
   }
 
-  const showPreviousEvent = () => {
-    setEventIndex((current) => (current - 1 + recentEventImages.length) % recentEventImages.length)
-  }
-
-  const showNextEvent = () => {
-    setEventIndex((current) => (current + 1) % recentEventImages.length)
-  }
-
   return (
     <main>
-      <header className="header">
+      <header className={`header ${page === 'home' ? '' : 'solid'}`}>
         <button className="icon-button menu-button" aria-label="Open menu" onClick={() => setMenuOpen(true)}>
           <Menu size={21} strokeWidth={1.5} />
         </button>
@@ -159,6 +165,7 @@ export default function App() {
           <a href="#gathering">The gathering</a>
           <a href="#stories">Stories</a>
           <a href="#about">About</a>
+          <a href="#contact">Contact</a>
         </nav>
         <a className="brand" href="#top" aria-label="Kinaara home">
           <span>Kinaara</span>
@@ -173,11 +180,13 @@ export default function App() {
           <a href="#gathering" onClick={() => setMenuOpen(false)}>The gathering</a>
           <a href="#stories" onClick={() => setMenuOpen(false)}>Stories</a>
           <a href="#about" onClick={() => setMenuOpen(false)}>About</a>
+          <a href="#contact" onClick={() => setMenuOpen(false)}>Contact us</a>
           <a href="#join" onClick={() => setMenuOpen(false)}>Join a circle</a>
         </nav>
       </div>
       {menuOpen && <button className="menu-scrim" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
 
+      {page === 'home' && (
       <section className="hero" id="top">
         <img
           src="https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=2200&q=90"
@@ -191,13 +200,30 @@ export default function App() {
         </div>
         <p className="hero-note">Listen. Share. Remember.</p>
       </section>
+      )}
 
+      {page === 'home' && (
+      <section className="next-event" aria-labelledby="next-event-title">
+        <p className="eyebrow">The next circle</p>
+        <h2 id="next-event-title">31 January 2027</h2>
+        <div className="event-details">
+          <p><CalendarDays size={17} /> 4 PM–6 PM</p>
+          <a href="https://www.google.com/maps/search/?api=1&query=Trinity+Art+Commune+Versova+Mumbai" target="_blank" rel="noreferrer"><MapPin size={17} /> Trinity Art Commune, Versova, Mumbai</a>
+        </div>
+        <a className="join-button" href="#join">Reserve for ₹330 <ArrowRight size={17} /></a>
+      </section>
+      )}
+
+      {page === 'about' && (
       <section className="intro" id="about">
         <p className="eyebrow">A space for being heard</p>
         <h2>No stages. No scripts.<br />Just human stories.</h2>
         <p className="intro-copy">Kinaara brings people together for meaningful conversations, honest expression and the quiet discovery that strangers are never entirely strangers.</p>
       </section>
 
+      )}
+
+      {page === 'gathering' && (
       <section className="gathering" id="gathering">
         <div className="section-heading">
           <div>
@@ -218,43 +244,42 @@ export default function App() {
         </div>
       </section>
 
+      )}
+
+      {page === 'stories' && (
       <section className="recent-event" id="stories">
         <div className="recent-heading">
           <div>
             <p className="eyebrow">A circle that happened</p>
-            <h2>29 November / Versova</h2>
+            <h2>{selectedEvent.title}</h2>
           </div>
-          <p>Trinity Art Commune<br />Narrators: Aditi Chandanani &amp; Kshitiz Mehta</p>
+          <p>{selectedEvent.venue}<br />Narrators: {selectedEvent.narrators}</p>
         </div>
-        <div className="event-carousel" aria-roledescription="carousel" aria-label="Photos from the 29 November Kinaara gathering">
-          <div className="event-slide">
-            <img
-              src={`/recent-events/${encodeURIComponent(recentEventImages[eventIndex])}`}
-              alt={`Kinaara gathering at Trinity Art Commune, Versova — photograph ${eventIndex + 1}`}
-              loading="eager"
-              decoding="async"
-            />
-            <span className="slide-count">{String(eventIndex + 1).padStart(2, '0')} / {String(recentEventImages.length).padStart(2, '0')}</span>
-          </div>
-          <div className="carousel-controls">
-            <button type="button" onClick={showPreviousEvent} aria-label="Previous photograph"><ArrowLeft size={18} /></button>
-            <div className="carousel-dots" aria-label="Choose a photograph">
-              {recentEventImages.map((image, index) => (
-                <button
-                  type="button"
-                  className={index === eventIndex ? 'active' : ''}
-                  key={image}
-                  onClick={() => setEventIndex(index)}
-                  aria-label={`Show photograph ${index + 1}`}
-                  aria-current={index === eventIndex ? 'true' : undefined}
+        <label className="event-select">
+          <span>Choose a past circle</span>
+          <select value={selectedEventId} onChange={(event) => setSelectedEventId(event.target.value)}>
+            {pastEvents.map((event) => <option key={event.id} value={event.id}>{event.label}</option>)}
+          </select>
+        </label>
+        <ul className="polaroid-grid" aria-label={`Photos from the ${selectedEvent.title} Kinaara gathering`}>
+          {selectedEvent.images.map((image, index) => (
+            <li className="polaroid" key={`${selectedEvent.id}-${image}`} style={{ '--tilt': `${[-2, 1.5, -1, 2, -1.5, 1][index % 6]}deg` }}>
+              <div className="polaroid-image-container">
+                <img
+                  src={`/recent-events/${encodeURIComponent(image)}`}
+                  alt={`Kinaara gathering at ${selectedEvent.venue} — photograph ${index + 1}`}
+                  loading="lazy"
+                  decoding="async"
                 />
-              ))}
-            </div>
-            <button type="button" onClick={showNextEvent} aria-label="Next photograph"><ArrowRight size={18} /></button>
-          </div>
-        </div>
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
 
+      )}
+
+      {page === 'stories' && (
       <section className="story">
         <div className="story-image">
           <img src="https://images.unsplash.com/photo-1527529482837-4698179dc6ce?auto=format&fit=crop&w=1400&q=88" alt="People gathered in warm conversation" />
@@ -269,6 +294,9 @@ export default function App() {
         </div>
       </section>
 
+      )}
+
+      {page === 'stories' && (
       <section className="narrator-reviews">
         <div className="narrator-heading">
           <p className="eyebrow">In their own words</p>
@@ -315,7 +343,9 @@ export default function App() {
           ))}
         </div>
       </section>
+      )}
 
+      {page === 'join' && (
       <section className="join" id="join">
         <p className="eyebrow">The next circle</p>
         <h2>Your seat is already open.</h2>
@@ -333,6 +363,29 @@ export default function App() {
         </button>
         {paymentStatus && <p className="payment-status" role="status">{paymentStatus}</p>}
       </section>
+
+      )}
+
+      {page === 'contact' && (
+        <section className="contact">
+          <p className="eyebrow">Get in touch</p>
+          <h2>Contact us</h2>
+          <div className="contact-grid">
+            <article>
+              <h3>Ameya</h3>
+              <a href="tel:+919152414173"><Phone size={16} /> 9152414173</a>
+            </article>
+            <article>
+              <h3>Aditi</h3>
+              <a href="tel:+917559490406"><Phone size={16} /> 7559490406</a>
+            </article>
+            <article>
+              <h3>Email</h3>
+              <a href="mailto:kinaarasafespace@gmail.com"><Mail size={16} /> kinaarasafespace@gmail.com</a>
+            </article>
+          </div>
+        </section>
+      )}
 
       {showParticipantForm && (
         <div className="reservation-overlay" role="presentation" onMouseDown={(event) => {
@@ -380,18 +433,35 @@ export default function App() {
                 </select>
               </label>
             </div>
-            <label className="respect-checkbox">
-              <input
-                type="checkbox"
-                checked={agreedToGuideline}
-                onChange={(event) => setAgreedToGuideline(event.target.checked)}
-              />
-              <span>I agree to be respectful of the narrator and fellow attendees.</span>
-            </label>
+            <div className="consent-section">
+              <h3>Before you pay</h3>
+              <label className="respect-checkbox">
+                <input
+                  type="checkbox"
+                  checked={agreedToGuideline}
+                  onChange={(event) => setAgreedToGuideline(event.target.checked)}
+                />
+                <span>
+                  <strong>Community guidelines <em>Required</em></strong>
+                  I'll be respectful of the narrator and fellow attendees and help keep this a safe, non-judgmental space.
+                </span>
+              </label>
+              <label className="respect-checkbox">
+                <input
+                  type="checkbox"
+                  checked={photoConsent}
+                  onChange={(event) => setPhotoConsent(event.target.checked)}
+                />
+                <span>
+                  <strong>Photo &amp; video <em>Required</em></strong>
+                  Kinaara may photograph and film me at the event and use it for documentation and promotion.
+                </span>
+              </label>
+            </div>
             <button
               className="join-button checkout-button reservation-pay"
               type="button"
-              disabled={!isParticipantValid || !agreedToGuideline || paymentLoading}
+              disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || paymentLoading}
               onClick={startCheckout}
             >
               {paymentLoading ? 'Opening checkout...' : 'Pay ₹330'} <ArrowRight size={17} />
@@ -405,6 +475,7 @@ export default function App() {
         <p>Every story deserves to be heard.</p>
         <div className="footer-links">
           <a href="https://instagram.com/kinaara_safespace" target="_blank" rel="noreferrer">@kinaara_safespace</a>
+          <a href="#contact">Contact</a>
           <a href="mailto:kinaarasafespace@gmail.com">Email</a>
         </div>
       </footer>

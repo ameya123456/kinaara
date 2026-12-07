@@ -2,7 +2,6 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
-import Razorpay from 'razorpay'
 import dotenv from 'dotenv'
 import pg from 'pg'
 import { google } from 'googleapis'
@@ -12,19 +11,20 @@ dotenv.config()
 const app = express()
 const port = process.env.PORT || 4173
 const rootDir = path.dirname(fileURLToPath(import.meta.url))
-const keyId = process.env.RAZORPAY_KEY_ID
-const keySecret = process.env.RAZORPAY_KEY_SECRET
+const payuKey = process.env.PAYU_KEY
+const payuSalt = process.env.PAYU_SALT
+const payuUrl = process.env.PAYU_ENV === 'production' ? 'https://secure.payu.in/_payment' : 'https://test.payu.in/_payment'
+const baseUrl = (process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, '')
 const participants = new Map()
+const EVENT_AMOUNT = '330.00'
+const PRODUCT_INFO = '31 January 2027 Kinaara Circle'
 
 app.use(express.json())
+app.use(express.urlencoded({ extended: false }))
 
-if (!keyId || !keySecret) {
-  console.error('Missing RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET')
-}
+if (!payuKey || !payuSalt) console.error('Missing PAYU_KEY or PAYU_SALT')
 
-const razorpay = keyId && keySecret
-  ? new Razorpay({ key_id: keyId, key_secret: keySecret })
-  : null
+const sha512 = (value) => crypto.createHash('sha512').update(value).digest('hex')
 
 const pool = process.env.DATABASE_URL
   ? new pg.Pool({
@@ -43,12 +43,14 @@ async function ensureParticipantTable() {
       gender TEXT NOT NULL,
       event_name TEXT NOT NULL,
       status TEXT NOT NULL,
+      photo_consent BOOLEAN NOT NULL DEFAULT FALSE,
       payment_id TEXT,
       order_id TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `)
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS photo_consent BOOLEAN NOT NULL DEFAULT FALSE')
 }
 
 async function appendToGoogleSheet(row) {
@@ -84,15 +86,19 @@ app.post('/api/register-participant', async (request, response) => {
     return response.status(400).json({ error: 'Please provide a valid name, age, and gender.' })
   }
 
+  const photoConsent = request.body?.photoConsent === true
+  if (!photoConsent) {
+    return response.status(400).json({ error: 'Photo and video consent is required to reserve a seat.' })
+  }
   const participantId = crypto.randomUUID()
   participants.set(participantId, { name, age, gender, eventName, status: 'payment_pending' })
 
   try {
     if (pool) {
       await pool.query(`
-        INSERT INTO kinaara_participants (id, name, age, gender, event_name, status)
-        VALUES ($1, $2, $3, $4, $5, 'payment_pending')
-      `, [participantId, name, age, gender, eventName])
+        INSERT INTO kinaara_participants (id, name, age, gender, event_name, status, photo_consent)
+        VALUES ($1, $2, $3, $4, $5, 'payment_pending', $6)
+      `, [participantId, name, age, gender, eventName, photoConsent])
     }
 
     await appendToGoogleSheet([new Date().toISOString(), name, age, gender, eventName, 'payment_pending', participantId])
@@ -102,82 +108,65 @@ app.post('/api/register-participant', async (request, response) => {
   }
 })
 
-app.post('/api/create-order', async (request, response) => {
-  if (!razorpay) return response.status(500).json({ error: 'Razorpay is not configured.' })
+app.post('/api/create-order', (request, response) => {
+  if (!payuKey || !payuSalt) return response.status(500).json({ error: 'PayU is not configured.' })
 
-  const amount = Number(request.body?.amount)
-  if (!Number.isInteger(amount) || amount < 100) {
-    return response.status(400).json({ error: 'Amount must be at least 100 paise.' })
-  }
+  const participant = participants.get(request.body?.participant_id)
+  if (!participant) return response.status(400).json({ error: 'Unknown participant.' })
 
-  try {
-    const order = await razorpay.orders.create({
-      amount,
-      currency: request.body?.currency || 'INR',
-      receipt: request.body?.receipt || `kinaara_${Date.now()}`,
-    })
-    return response.json({ order_id: order.id, amount: order.amount, currency: order.currency })
-  } catch (error) {
-    const status = error?.statusCode === 401 ? 401 : 500
-    return response.status(status).json({
-      error: status === 401 ? 'Razorpay authentication failed.' : 'Could not create Razorpay order.',
-    })
+  const txnid = `kin${Date.now()}${crypto.randomBytes(3).toString('hex')}`
+  const fields = {
+    key: payuKey,
+    txnid,
+    amount: EVENT_AMOUNT,
+    productinfo: PRODUCT_INFO,
+    firstname: participant.name.replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 60) || 'Guest',
+    email: 'kinaarasafespace@gmail.com',
+    phone: '9152414173',
+    surl: `${baseUrl}/api/payu/callback`,
+    furl: `${baseUrl}/api/payu/callback`,
+    udf1: request.body.participant_id,
   }
+  fields.hash = sha512(`${fields.key}|${txnid}|${fields.amount}|${fields.productinfo}|${fields.firstname}|${fields.email}|${fields.udf1}||||||||||${payuSalt}`)
+  participant.txnid = txnid
+  return response.json({ action: payuUrl, fields })
 })
 
-app.post('/api/verify-payment', async (request, response) => {
-  const { razorpay_payment_id, razorpay_order_id, razorpay_signature } = request.body || {}
-  if (!razorpay_payment_id || !razorpay_order_id || !razorpay_signature) {
-    return response.status(400).json({ error: 'Missing payment verification fields.' })
+app.post('/api/payu/callback', async (request, response) => {
+  const body = request.body || {}
+  const reverse = sha512([
+    payuSalt, body.status, '', '', '', '', '', '', '', '', '',
+    body.udf1 || '', body.email, body.firstname, body.productinfo, body.amount, body.txnid, payuKey,
+  ].join('|'))
+  const received = Buffer.from(String(body.hash || ''))
+  const expected = Buffer.from(reverse)
+  const valid = received.length === expected.length && crypto.timingSafeEqual(received, expected)
+
+  const participantId = body.udf1
+  const participant = participants.get(participantId)
+  if (!valid || !participant || participant.txnid !== body.txnid || body.amount !== EVENT_AMOUNT) {
+    return response.redirect(303, '/?payment=failed')
   }
-  if (!keySecret) return response.status(500).json({ error: 'Razorpay is not configured.' })
+  if (body.status !== 'success') return response.redirect(303, '/?payment=failed')
 
-  const expected = crypto
-    .createHmac('sha256', keySecret)
-    .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-    .digest('hex')
-
-  const actualBuffer = Buffer.from(razorpay_signature)
-  const expectedBuffer = Buffer.from(expected)
-
-  if (actualBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(actualBuffer, expectedBuffer)) {
-    return response.status(400).json({ success: false, error: 'Signature mismatch.' })
-  }
-
-  const participantId = request.body?.participant_id
-  const participant = participantId ? participants.get(participantId) : null
-
-  if (participant) {
-    participant.status = 'paid'
-    participant.paymentId = razorpay_payment_id
-    participant.orderId = razorpay_order_id
-  }
-
+  participant.status = 'paid'
+  participant.paymentId = body.mihpayid
   try {
-    if (pool && participantId) {
+    if (pool) {
       await pool.query(`
         UPDATE kinaara_participants
         SET status = 'paid', payment_id = $2, order_id = $3, updated_at = NOW()
         WHERE id = $1
-      `, [participantId, razorpay_payment_id, razorpay_order_id])
+      `, [participantId, body.mihpayid, body.txnid])
     }
-
-    if (participant) {
-      await appendToGoogleSheet([
-        new Date().toISOString(),
-        participant.name,
-        participant.age,
-        participant.gender,
-        participant.eventName,
-        'paid',
-        participant.paymentId,
-      ])
-    }
+    await appendToGoogleSheet([
+      new Date().toISOString(), participant.name, participant.age, participant.gender,
+      participant.eventName, 'paid', participant.paymentId,
+    ])
   } catch (error) {
     console.error('Could not persist payment participant:', error.message)
   }
-
-  return response.json({ success: true })
+  return response.redirect(303, '/?payment=success')
 })
 
 app.use(express.static(path.join(rootDir, 'dist')))
