@@ -54,6 +54,7 @@ async function ensureParticipantTable() {
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS photo_consent BOOLEAN NOT NULL DEFAULT FALSE')
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS payment_mode TEXT')
   await pool.query("UPDATE kinaara_participants SET payment_mode = 'upi_manual' WHERE order_id = 'upi' AND payment_mode IS NULL")
+  await pool.query("UPDATE kinaara_participants SET order_id = NULL WHERE order_id = 'upi'")
 }
 
 async function appendToGoogleSheet(row) {
@@ -145,7 +146,7 @@ app.post('/api/upi-payment', async (request, response) => {
     if (pool) {
       await pool.query(`
         UPDATE kinaara_participants
-        SET status = 'upi_pending_verification', payment_id = $2, order_id = 'upi', payment_mode = 'upi_manual', updated_at = NOW()
+        SET status = 'upi_pending_verification', payment_id = $2, order_id = NULL, payment_mode = 'upi_manual', updated_at = NOW()
         WHERE id = $1
       `, [participantId, utr])
     }
