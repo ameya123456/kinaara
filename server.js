@@ -46,15 +46,18 @@ async function ensureParticipantTable() {
       photo_consent BOOLEAN NOT NULL DEFAULT FALSE,
       payment_mode TEXT,
       payment_id TEXT,
-      order_id TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `)
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS photo_consent BOOLEAN NOT NULL DEFAULT FALSE')
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS payment_mode TEXT')
-  await pool.query("UPDATE kinaara_participants SET payment_mode = 'upi_manual' WHERE order_id = 'upi' AND payment_mode IS NULL")
-  await pool.query("UPDATE kinaara_participants SET order_id = NULL WHERE order_id = 'upi'")
+  const { rows } = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'kinaara_participants' AND column_name = 'order_id'")
+  if (rows.length) {
+    await pool.query("UPDATE kinaara_participants SET payment_mode = 'upi_manual' WHERE order_id = 'upi' AND payment_mode IS NULL")
+    await pool.query("UPDATE kinaara_participants SET payment_id = order_id WHERE payment_id IS NULL AND order_id IS NOT NULL AND order_id <> 'upi'")
+    await pool.query('ALTER TABLE kinaara_participants DROP COLUMN order_id')
+  }
 }
 
 async function appendToGoogleSheet(row) {
@@ -87,12 +90,12 @@ async function loadParticipant(id) {
   if (!pool) return null
   try {
     const { rows } = await pool.query(
-      'SELECT name, age, gender, event_name, status, order_id FROM kinaara_participants WHERE id = $1',
+      'SELECT name, age, gender, event_name, status, payment_id FROM kinaara_participants WHERE id = $1',
       [id],
     )
     if (!rows[0]) return null
     const row = rows[0]
-    const participant = { name: row.name, age: row.age, gender: row.gender, eventName: row.event_name, status: row.status, txnid: row.order_id }
+    const participant = { name: row.name, age: row.age, gender: row.gender, eventName: row.event_name, status: row.status, txnid: row.status === 'payment_pending' ? row.payment_id : null }
     participants.set(id, participant)
     return participant
   } catch (error) {
@@ -146,7 +149,7 @@ app.post('/api/upi-payment', async (request, response) => {
     if (pool) {
       await pool.query(`
         UPDATE kinaara_participants
-        SET status = 'upi_pending_verification', payment_id = $2, order_id = NULL, payment_mode = 'upi_manual', updated_at = NOW()
+        SET status = 'upi_pending_verification', payment_id = $2, payment_mode = 'upi_manual', updated_at = NOW()
         WHERE id = $1
       `, [participantId, utr])
     }
@@ -183,7 +186,7 @@ app.post('/api/create-order', async (request, response) => {
   participant.txnid = txnid
   if (pool) {
     try {
-      await pool.query("UPDATE kinaara_participants SET order_id = $2, payment_mode = 'payu', updated_at = NOW() WHERE id = $1", [request.body.participant_id, txnid])
+      await pool.query("UPDATE kinaara_participants SET payment_id = $2, payment_mode = 'payu', updated_at = NOW() WHERE id = $1", [request.body.participant_id, txnid])
     } catch (error) {
       console.error('Could not save transaction id:', error.message)
     }
@@ -214,9 +217,9 @@ app.post('/api/payu/callback', async (request, response) => {
     if (pool) {
       await pool.query(`
         UPDATE kinaara_participants
-        SET status = 'paid', payment_id = $2, order_id = $3, payment_mode = $4, updated_at = NOW()
+        SET status = 'paid', payment_id = $2, payment_mode = $3, updated_at = NOW()
         WHERE id = $1
-      `, [participantId, body.mihpayid, body.txnid, body.mode ? `payu_${String(body.mode).toLowerCase()}` : 'payu'])
+      `, [participantId, body.mihpayid, body.mode ? `payu_${String(body.mode).toLowerCase()}` : 'payu'])
     }
     await appendToGoogleSheet([
       new Date().toISOString(), participant.name, participant.age, participant.gender,
