@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Chatbot from './Chatbot.jsx'
-import { ArrowRight, CalendarDays, Mail, MapPin, Menu, Phone, Play, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CalendarDays, Mail, MapPin, Menu, Phone, Play, X } from 'lucide-react'
 
 const recentEventImages = [
   '0.0.jpeg',
@@ -61,6 +61,9 @@ const getPage = () => {
 export default function App() {
   const [page, setPage] = useState(getPage)
   const [selectedEventId, setSelectedEventId] = useState(pastEvents[0].id)
+  const [lightboxIndex, setLightboxIndex] = useState(null)
+  const lightboxTrigger = useRef(null)
+  const lightboxClose = useRef(null)
   const selectedEvent = pastEvents.find((event) => event.id === selectedEventId) || pastEvents[0]
   const [menuOpen, setMenuOpen] = useState(false)
   const [agreedToGuideline, setAgreedToGuideline] = useState(false)
@@ -119,6 +122,19 @@ export default function App() {
     }, 5000)
     return () => clearInterval(timer)
   }, [upiStage, upiSession])
+
+  useEffect(() => {
+    if (lightboxIndex !== null && lightboxClose.current) lightboxClose.current.focus()
+  }, [lightboxIndex])
+
+  const closeLightbox = () => {
+    setLightboxIndex(null)
+    if (lightboxTrigger.current) lightboxTrigger.current.focus()
+  }
+
+  const stepLightbox = (step) => {
+    setLightboxIndex((current) => (current + step + selectedEvent.images.length) % selectedEvent.images.length)
+  }
 
   const isParticipantValid = participant.name.trim().length >= 2
     && Number(participant.age) >= 18
@@ -356,14 +372,21 @@ export default function App() {
         <ul className="polaroid-grid" aria-label={`Photos from the ${selectedEvent.title} Kinaara gathering`}>
           {selectedEvent.images.map((image, index) => (
             <li className="polaroid" key={`${selectedEvent.id}-${image}`} style={{ '--tilt': `${[-2, 1.5, -1, 2, -1.5, 1][index % 6]}deg` }}>
-              <div className="polaroid-image-container">
-                <img
-                  src={`/recent-events/${encodeURIComponent(image)}`}
-                  alt={`Kinaara gathering at ${selectedEvent.venue} — photograph ${index + 1}`}
-                  loading="lazy"
-                  decoding="async"
-                />
-              </div>
+              <button
+                type="button"
+                className="polaroid-button"
+                aria-label={`View photograph ${index + 1} of ${selectedEvent.images.length} larger`}
+                onClick={(event) => { lightboxTrigger.current = event.currentTarget; setLightboxIndex(index) }}
+              >
+                <span className="polaroid-image-container">
+                  <img
+                    src={`/recent-events/${encodeURIComponent(image)}`}
+                    alt={`Kinaara gathering at ${selectedEvent.venue} — photograph ${index + 1}`}
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </span>
+              </button>
             </li>
           ))}
         </ul>
@@ -610,6 +633,32 @@ export default function App() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {lightboxIndex !== null && (
+        <div
+          className="lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Photograph ${lightboxIndex + 1} of ${selectedEvent.images.length}`}
+          onMouseDown={(event) => { if (event.target === event.currentTarget) closeLightbox() }}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') closeLightbox()
+            if (event.key === 'ArrowLeft') stepLightbox(-1)
+            if (event.key === 'ArrowRight') stepLightbox(1)
+          }}
+        >
+          <button type="button" className="lightbox-close" ref={lightboxClose} aria-label="Close photograph" onClick={closeLightbox}><X size={24} /></button>
+          <button type="button" className="lightbox-nav prev" aria-label="Previous photograph" onClick={() => stepLightbox(-1)}><ArrowLeft size={24} /></button>
+          <figure className="lightbox-frame">
+            <img
+              src={`/recent-events/${encodeURIComponent(selectedEvent.images[lightboxIndex])}`}
+              alt={`Kinaara gathering at ${selectedEvent.venue} — photograph ${lightboxIndex + 1}`}
+            />
+            <figcaption>{lightboxIndex + 1} / {selectedEvent.images.length}</figcaption>
+          </figure>
+          <button type="button" className="lightbox-nav next" aria-label="Next photograph" onClick={() => stepLightbox(1)}><ArrowRight size={24} /></button>
         </div>
       )}
 

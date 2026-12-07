@@ -389,3 +389,67 @@ main:focus { outline:none; }
   .chat-tooltip { opacity:1; transform:translate(0,-50%); }
 }
 @media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } * { animation-duration:.01ms !important; transition-duration:.01ms !important; } }
+
+/* Larger mobile header and menu */
+@media (max-width:900px) {
+  .header { height:84px; padding:0 14px; }
+  .brand span { font-size:34px; }
+  .brand small { font-size:11px; margin-top:4px; letter-spacing:.3px; }
+  .icon-button { min-width:44px; min-height:44px; display:inline-grid; place-items:center; }
+  .menu-button svg { width:28px; height:28px; }
+  .menu-drawer { padding:24px; }
+  .menu-drawer nav { gap:8px; margin-top:72px; }
+  .menu-drawer nav a { padding:12px 0; font-family:'Lora',Georgia,serif; font-weight:500; font-size:26px; line-height:1.2; border-bottom:1px solid rgba(64,36,42,.12); }
+}
+@media (max-width:360px) {
+  .brand span { font-size:28px; }
+  .brand small { font-size:10px; }
+}
+
+/* Compact audience reviews */
+.story { grid-template-columns:32% 68%; min-height:0; }
+.story-image { min-height:0; height:100%; max-height:380px; }
+.story-image img { height:100%; max-height:380px; }
+.story-copy { padding:48px 6%; }
+.story-copy h2 { font-size:clamp(30px,3.4vw,44px); }
+.story-copy .eyebrow { margin-bottom:12px; }
+.attendee-reviews { max-width:640px; gap:28px; }
+.attendee-reviews blockquote { margin:18px 0 0; font-size:18px; line-height:1.55; }
+@media (max-width:900px) {
+  .story { grid-template-columns:34% 66%; min-height:0; }
+  .story-image,.story-image img { min-height:0; max-height:none; }
+}
+@media (max-width:620px) {
+  .story { grid-template-columns:1fr; }
+  .story-image { height:160px; min-height:0; max-height:160px; }
+  .story-image img { height:160px; max-height:160px; object-position:center 30%; }
+  .story-copy { min-height:0; padding:32px 20px 36px; }
+  .story-copy h2 { font-size:30px; }
+  .attendee-reviews { gap:0; }
+  .attendee-reviews blockquote { font-size:17px; margin-top:14px; }
+}
+
+/* Closer Polaroids with click-to-enlarge */
+.polaroid-grid { grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:14px 4px; padding-top:20px; }
+.polaroid { padding:8px 8px 0; padding-bottom:22px; margin:0 -4px; }
+.polaroid:nth-child(odd) { margin-top:6px; }
+.polaroid-button { display:block; width:100%; padding:0; border:0; background:none; cursor:zoom-in; }
+.polaroid-image-container { display:flex; width:100%; height:clamp(170px,17vw,230px); }
+.polaroid:hover,.polaroid:focus-within { transform:rotate(0) scale(1.06); z-index:3; position:relative; }
+.lightbox { position:fixed; z-index:70; inset:0; display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:12px; padding:20px; background:rgba(30,20,22,.88); backdrop-filter:blur(4px); }
+.lightbox-frame { margin:0 auto; max-width:100%; max-height:100%; display:flex; flex-direction:column; align-items:center; padding:12px 12px 0; background:#fff; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+.lightbox-frame img { width:auto; max-width:100%; max-height:calc(100dvh - 150px); object-fit:contain; background:#f5f0e8; }
+.lightbox-frame figcaption { padding:12px 0 16px; font-size:14px; color:var(--ink); }
+.lightbox-close,.lightbox-nav { width:48px; height:48px; display:grid; place-items:center; border:0; border-radius:50%; background:rgba(255,255,255,.92); color:var(--ink); cursor:pointer; }
+.lightbox-close { position:absolute; top:16px; right:16px; z-index:2; }
+.lightbox-close:focus-visible,.lightbox-nav:focus-visible { outline-color:#fff; box-shadow:0 0 0 2px var(--ink); }
+@media (max-width:620px) {
+  .polaroid-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 2px; }
+  .polaroid { padding:6px 6px 0; padding-bottom:16px; margin:0 -2px; }
+  .polaroid-image-container { height:clamp(130px,38vw,190px); }
+  .lightbox { grid-template-columns:1fr; grid-template-rows:1fr auto; padding:12px; align-content:center; }
+  .lightbox-frame img { max-height:calc(100dvh - 190px); }
+  .lightbox-nav { position:absolute; bottom:16px; }
+  .lightbox-nav.prev { left:16px; }
+  .lightbox-nav.next { right:16px; }
+}
