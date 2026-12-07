@@ -537,6 +537,14 @@ export default function App() {
                 </span>
               </label>
             </div>
+            {(!isParticipantValid || !agreedToGuideline || !photoConsent) && (
+              <p className="form-hint" role="status">
+                To continue: {[
+                  !isParticipantValid && 'fill in your name, age (8–100) and gender',
+                  (!agreedToGuideline || !photoConsent) && 'tick both boxes above',
+                ].filter(Boolean).join(' and ')}.
+              </p>
+            )}
             <div className="pay-methods" role="tablist" aria-label="Payment method">
               <button type="button" role="tab" aria-selected={payMethod === 'payu'} className={payMethod === 'payu' ? 'active' : ''} onClick={() => setPayMethod('payu')}>Card / Net banking</button>
               <button type="button" role="tab" aria-selected={payMethod === 'upi'} className={payMethod === 'upi' ? 'active' : ''} onClick={() => { setPayMethod('upi'); setUpiError('') }}>Pay with UPI</button>
