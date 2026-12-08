@@ -241,18 +241,62 @@ function getMailTransport() {
   return mailTransport
 }
 
+const brevoKey = process.env.BREVO_API_KEY
+const brevoBase = process.env.BREVO_API_BASE || 'https://api.brevo.com/v3'
+const mailEnabled = () => Boolean(brevoKey || getMailTransport())
+
+function parseSender(from) {
+  const match = /^(.*)<([^>]+)>\s*$/.exec(from.trim())
+  return match ? { name: match[1].trim().replace(/^"|"$/g, '') || 'Kinaara', email: match[2].trim() } : { name: 'Kinaara', email: from.trim() }
+}
+
+// Sends through Brevo's HTTPS API when BREVO_API_KEY is set (works on every Railway plan), otherwise through SMTP.
+async function deliverMail(mail) {
+  if (brevoKey) {
+    const response = await fetch(`${brevoBase}/smtp/email`, {
+      method: 'POST',
+      headers: { 'api-key': brevoKey, 'Content-Type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        sender: parseSender(mail.from),
+        to: [{ email: mail.to, name: mail.toName }],
+        subject: mail.subject,
+        htmlContent: mail.htmlForApi,
+        textContent: mail.text,
+        attachment: mail.attachments.map((file) => ({ name: file.filename, content: file.content.toString('base64') })),
+      }),
+    })
+    if (!response.ok) throw new Error(`Brevo ${response.status}: ${(await response.text()).slice(0, 200)}`)
+    return
+  }
+  await getMailTransport().sendMail(mail)
+}
+
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-if (getMailTransport()) console.log(`Email: sending confirmations via ${mailHost}:${mailPort} as ${mailFrom}`)
-else console.log('Email: not configured (set SMTP_USER and SMTP_PASS) - confirmation emails are disabled')
+if (brevoKey) console.log(`Email: sending confirmations through the Brevo API as ${mailFrom}`)
+else if (getMailTransport()) console.log(`Email: sending confirmations via SMTP ${mailHost}:${mailPort} as ${mailFrom}`)
+else console.log('Email: not configured (set BREVO_API_KEY, or SMTP_USER and SMTP_PASS) - confirmation emails are disabled')
 
 async function buildConfirmationMail(participant, ticketCode, subjectPrefix = '') {
   const name = escapeHtml(participant.name)
   const checkInUrl = `${publicBaseUrl}/admin.html?checkin=${encodeURIComponent(ticketCode)}`
   const qrPng = await QRCode.toBuffer(checkInUrl, { type: 'png', width: 640, margin: 4, errorCorrectionLevel: 'H' })
+  const render = (qrSrc) => `<div style="font-family:Georgia,serif;color:#40242a;line-height:1.6;max-width:520px">
+      <h2 style="font-weight:500">Your seat is confirmed</h2>
+      <p>Hi ${name},</p>
+      <p>Your seat at the Kinaara circle is confirmed.</p>
+      <p><strong>Date:</strong> 31 January 2027, 4 PM&ndash;6 PM<br>
+      <strong>Venue:</strong> Trinity Art Commune, Versova, Mumbai<br>
+      There is a caf&eacute; attached to the studio for food and beverages.</p>
+      <p><strong>Your entry pass</strong> &ndash; show this QR code at the door (also attached as kinaara-ticket.png):</p>
+      <p><img src="${qrSrc}" alt="Kinaara entry QR code" width="240" height="240" style="display:block"></p>
+      <p>Ticket code: <strong>${escapeHtml(ticketCode)}</strong></p>
+      <p>Questions? Call Ameya on 9152414173 or Aditi on 7559490406, or reply to this email.</p>
+      <p>See you there,<br>Kinaara</p></div>`
   return {
     from: mailFrom,
     to: participant.email,
+    toName: participant.name,
     subject: `${subjectPrefix}Your Kinaara seat is confirmed`,
     text: [
       `Hi ${participant.name},`,
@@ -270,26 +314,15 @@ async function buildConfirmationMail(participant, ticketCode, subjectPrefix = ''
       'See you there,',
       'Kinaara',
     ].join('\n'),
-    html: `<div style="font-family:Georgia,serif;color:#40242a;line-height:1.6;max-width:520px">
-      <h2 style="font-weight:500">Your seat is confirmed</h2>
-      <p>Hi ${name},</p>
-      <p>Your seat at the Kinaara circle is confirmed.</p>
-      <p><strong>Date:</strong> 31 January 2027, 4 PM&ndash;6 PM<br>
-      <strong>Venue:</strong> Trinity Art Commune, Versova, Mumbai<br>
-      There is a caf&eacute; attached to the studio for food and beverages.</p>
-      <p><strong>Your entry pass</strong> &ndash; show this QR code at the door (also attached as kinaara-ticket.png):</p>
-      <p><img src="cid:kinaara-ticket" alt="Kinaara entry QR code" width="240" height="240" style="display:block"></p>
-      <p>Ticket code: <strong>${escapeHtml(ticketCode)}</strong></p>
-      <p>Questions? Call Ameya on 9152414173 or Aditi on 7559490406, or reply to this email.</p>
-      <p>See you there,<br>Kinaara</p></div>`,
+    html: render('cid:kinaara-ticket'),
+    htmlForApi: render(`${publicBaseUrl}/ticket-qr/${encodeURIComponent(ticketCode)}.png`),
     attachments: [{ filename: 'kinaara-ticket.png', content: qrPng, contentType: 'image/png', cid: 'kinaara-ticket' }],
   }
 }
 
 // Emails the seat confirmation once per participant. Never blocks or fails a payment.
 async function sendSeatConfirmedEmail(participantId, participant) {
-  const transport = getMailTransport()
-  if (!transport || !participant?.email) return
+  if (!mailEnabled() || !participant?.email) return
   try {
     if (pool) {
       const claim = await pool.query(
@@ -302,7 +335,7 @@ async function sendSeatConfirmedEmail(participantId, participant) {
     }
 
     const ticketCode = await ensureTicketCode(participantId, participant)
-    await transport.sendMail(await buildConfirmationMail(participant, ticketCode))
+    await deliverMail(await buildConfirmationMail(participant, ticketCode))
     participant.emailSent = true
   } catch (error) {
     console.error('Confirmation email failed:', error.message)
@@ -565,19 +598,27 @@ app.post('/api/admin/test-email', async (request, response) => {
   const failure = adminAuthError(request)
   if (failure) return response.status(failure.status).json({ error: failure.error })
 
-  const transport = getMailTransport()
-  if (!transport) return response.status(503).json({ error: 'Email is not configured. Set SMTP_USER and SMTP_PASS (and SMTP_HOST for Brevo) in Railway.' })
+  if (!mailEnabled()) return response.status(503).json({ error: 'Email is not configured. Set BREVO_API_KEY (and MAIL_FROM) in Railway.' })
 
   const to = String(request.body?.to || '').trim().toLowerCase()
   if (!EMAIL_PATTERN.test(to)) return response.status(400).json({ error: 'Enter a valid email address.' })
 
   try {
-    await transport.sendMail(await buildConfirmationMail({ name: 'Test Guest', email: to }, 'TEST2468', '[TEST] '))
+    await deliverMail(await buildConfirmationMail({ name: 'Test Guest', email: to }, 'TEST2468', '[TEST] '))
     return response.json({ ok: true })
   } catch (error) {
     console.error('Test email failed:', error.message)
-    return response.status(502).json({ error: `The mail server refused it: ${error.message}` })
+    return response.status(502).json({ error: `The email service refused it: ${error.message}` })
   }
+})
+
+app.get('/ticket-qr/:code.png', async (request, response) => {
+  const code = String(request.params.code || '').toUpperCase()
+  if (!/^[A-Z0-9]{8}$/.test(code)) return response.status(404).end()
+  const png = await QRCode.toBuffer(`${publicBaseUrl}/admin.html?checkin=${encodeURIComponent(code)}`, { type: 'png', width: 640, margin: 4, errorCorrectionLevel: 'H' })
+  response.set('Content-Type', 'image/png')
+  response.set('Cache-Control', 'public, max-age=86400')
+  return response.send(png)
 })
 
 app.post('/api/create-order', async (request, response) => {
