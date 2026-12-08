@@ -14,6 +14,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "@vitejs/plugin-react": "latest",
     "dotenv": "latest",
     "express": "latest",
@@ -22,6 +23,7 @@
     "pg": "^8.23.1",
     "react": "latest",
     "react-dom": "latest",
+    "tesseract.js": "^7.0.0",
     "vite": "latest"
   }
 }

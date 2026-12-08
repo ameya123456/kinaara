@@ -5,6 +5,7 @@ import express from 'express'
 import dotenv from 'dotenv'
 import pg from 'pg'
 import { google } from 'googleapis'
+import { createWorker } from 'tesseract.js'
 
 dotenv.config()
 
@@ -52,6 +53,11 @@ async function ensureParticipantTable() {
   `)
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS photo_consent BOOLEAN NOT NULL DEFAULT FALSE')
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS payment_mode TEXT')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS payment_screenshot BYTEA')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS screenshot_type TEXT')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS upi_utr TEXT')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS validation_note TEXT')
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS kinaara_upi_utr_unique ON kinaara_participants (upi_utr) WHERE upi_utr IS NOT NULL')
   const { rows } = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'kinaara_participants' AND column_name = 'order_id'")
   if (rows.length) {
     await pool.query("UPDATE kinaara_participants SET payment_mode = 'upi_manual' WHERE order_id = 'upi' AND payment_mode IS NULL")
@@ -147,27 +153,113 @@ async function markPaid(participantId, participant) {
   ])
 }
 
-app.post('/api/upi-payment', async (request, response) => {
-  const participantId = request.body?.participant_id
+const IMAGE_TYPES = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' }
+const TICKET_AMOUNT = '399'
+
+function looksLikeImage(buffer, type) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 12) return false
+  if (type === 'image/jpeg') return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
+  if (type === 'image/png') return buffer.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+  if (type === 'image/webp') return buffer.subarray(0, 4).toString() === 'RIFF' && buffer.subarray(8, 12).toString() === 'WEBP'
+  return false
+}
+
+let ocrWorkerPromise = null
+function getOcrWorker() {
+  if (!ocrWorkerPromise) {
+    ocrWorkerPromise = createWorker('eng', 1, {
+      langPath: path.join(rootDir, 'node_modules', '@tesseract.js-data', 'eng', '4.0.0_best_int'),
+      gzip: true,
+      cacheMethod: 'none',
+    }).catch((error) => {
+      ocrWorkerPromise = null
+      throw error
+    })
+  }
+  return ocrWorkerPromise
+}
+
+async function readScreenshot(buffer) {
+  const worker = await getOcrWorker()
+  const result = await Promise.race([
+    worker.recognize(buffer),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('OCR timed out')), 25000)),
+  ])
+  return String(result.data?.text || '')
+}
+
+function analysePaymentText(text) {
+  const flat = text.replace(/\s+/g, ' ')
+  const utrMatches = [...flat.matchAll(/(?<!\d)(\d{12})(?!\d)/g)].map((match) => match[1])
+  const amounts = [...flat.matchAll(/(?:₹|rs\.?|inr)\s*([\d,]+(?:\.\d{1,2})?)/gi)].map((match) => Number(match[1].replace(/,/g, '')))
+  return {
+    utr: utrMatches[0] || null,
+    amountSeen: amounts.length > 0,
+    amountOk: amounts.some((amount) => amount === Number(TICKET_AMOUNT)),
+    payeeOk: /ameya|kanawade|okaxis/i.test(flat),
+    failed: /(failed|declined|unsuccessful|not been debited|rejected|cancelled|canceled)/i.test(flat),
+    succeeded: /(completed|successful|success|paid)/i.test(flat),
+  }
+}
+
+app.post('/api/upi-screenshot', express.raw({ type: Object.keys(IMAGE_TYPES), limit: '5mb' }), async (request, response) => {
+  const participantId = String(request.query.participant_id || '')
   const participant = await loadParticipant(participantId)
   if (!participant) return response.status(400).json({ error: 'Unknown participant.' })
-  if (participant.status === 'paid') return response.json({ success: true })
+  if (participant.status === 'paid') return response.json({ success: true, status: 'paid' })
+  if (!pool) return response.status(503).json({ error: 'Screenshot upload is unavailable right now. Please contact us.' })
+
+  const type = String(request.get('content-type') || '').split(';')[0].trim()
+  if (!IMAGE_TYPES[type] || !looksLikeImage(request.body, type)) {
+    return response.status(400).json({ error: 'Please upload a JPG, PNG or WebP screenshot under 5 MB.' })
+  }
+
+  let analysis = null
+  try {
+    analysis = analysePaymentText(await readScreenshot(request.body))
+  } catch (error) {
+    console.error('Could not read screenshot:', error.message)
+  }
+
+  if (analysis) {
+    if (analysis.failed) {
+      return response.status(422).json({ error: 'This screenshot shows a payment that did not go through. Please upload the screenshot of the completed payment.' })
+    }
+    if (analysis.amountSeen && !analysis.amountOk) {
+      return response.status(422).json({ error: `We could not find a payment of ₹${TICKET_AMOUNT} in this screenshot. Please upload the correct one.` })
+    }
+    if (!analysis.utr) {
+      return response.status(422).json({ error: 'We could not see the 12-digit transaction ID in this screenshot. Open the payment details in your UPI app so the transaction ID is visible, then upload it again.' })
+    }
+  }
 
   const reference = `KIN-${participantId.slice(0, 6).toUpperCase()}`
-  participant.status = 'upi_pending_verification'
-  participant.paymentId = reference
+  const notes = analysis
+    ? [
+        `UTR ${analysis.utr}`,
+        analysis.amountOk ? 'amount matches' : 'amount not read',
+        analysis.payeeOk ? 'payee matches' : 'payee not read',
+        analysis.succeeded ? 'success wording seen' : 'success wording not seen',
+      ].join(' · ')
+    : 'Could not read screenshot automatically - check by eye'
+
   try {
-    if (pool) {
-      await pool.query(`
-        UPDATE kinaara_participants
-        SET status = 'upi_pending_verification', payment_id = $2, payment_mode = 'upi_manual', updated_at = NOW()
-        WHERE id = $1
-      `, [participantId, reference])
-    }
+    await pool.query(`
+      UPDATE kinaara_participants
+      SET status = 'upi_provisional', payment_id = $2, payment_mode = 'upi_manual',
+          payment_screenshot = $3, screenshot_type = $4, upi_utr = $5, validation_note = $6, updated_at = NOW()
+      WHERE id = $1 AND status <> 'paid'
+    `, [participantId, reference, request.body, type, analysis?.utr || null, notes])
   } catch (error) {
-    console.error('Could not persist UPI payment:', error.message)
+    if (error.code === '23505') {
+      return response.status(409).json({ error: 'This transaction has already been used for another registration. Please contact us if you think this is a mistake.' })
+    }
+    console.error('Could not save UPI screenshot:', error.message)
+    return response.status(500).json({ error: 'Could not save your screenshot. Please try again.' })
   }
-  return response.json({ success: true, reference })
+  participant.status = 'upi_provisional'
+  participant.paymentId = reference
+  return response.json({ success: true, status: 'upi_provisional' })
 })
 
 app.get('/api/payment-status/:id', async (request, response) => {
@@ -176,21 +268,42 @@ app.get('/api/payment-status/:id', async (request, response) => {
   return response.json({ status: participant.status })
 })
 
-app.post('/api/admin/confirm-upi', async (request, response) => {
+function adminAuthError(request) {
   const adminToken = process.env.ADMIN_TOKEN
+  if (!adminToken) return { status: 503, error: 'Admin confirmation is not configured.' }
   const provided = Buffer.from(String(request.get('x-admin-token') || ''))
-  const expected = Buffer.from(adminToken || '')
-  if (!adminToken) return response.status(503).json({ error: 'Admin confirmation is not configured.' })
+  const expected = Buffer.from(adminToken)
   if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
-    return response.status(401).json({ error: 'Unauthorized.' })
+    return { status: 401, error: 'Unauthorized.' }
   }
+  return null
+}
+
+app.get('/api/admin/pending-upi', async (request, response) => {
+  const failure = adminAuthError(request)
+  if (failure) return response.status(failure.status).json({ error: failure.error })
+  if (!pool) return response.status(500).json({ error: 'Database is not configured.' })
+
+  const { rows } = await pool.query(`
+    SELECT name, age, gender, payment_id AS reference, created_at, upi_utr, validation_note,
+           (payment_screenshot IS NOT NULL) AS has_screenshot
+    FROM kinaara_participants
+    WHERE payment_mode = 'upi_manual' AND status = 'upi_provisional'
+    ORDER BY created_at DESC
+  `)
+  return response.json({ pending: rows })
+})
+
+app.post('/api/admin/confirm-upi', async (request, response) => {
+  const failure = adminAuthError(request)
+  if (failure) return response.status(failure.status).json({ error: failure.error })
 
   const reference = String(request.body?.reference || '').trim().toUpperCase()
   if (!/^KIN-[0-9A-F]{6}$/.test(reference)) return response.status(400).json({ error: 'Invalid reference.' })
   if (!pool) return response.status(500).json({ error: 'Database is not configured.' })
 
   const { rows } = await pool.query(
-    "SELECT id FROM kinaara_participants WHERE payment_mode = 'upi_manual' AND payment_id = $1 AND status = 'upi_pending_verification'",
+    "SELECT id FROM kinaara_participants WHERE payment_mode = 'upi_manual' AND payment_id = $1 AND status = 'upi_provisional'",
     [reference],
   )
   if (rows.length !== 1) return response.status(404).json({ error: 'No single pending UPI payment matches that reference.' })
@@ -203,6 +316,36 @@ app.post('/api/admin/confirm-upi', async (request, response) => {
     console.error('Could not confirm UPI payment:', error.message)
     return response.status(500).json({ error: 'Could not confirm payment.' })
   }
+  return response.json({ success: true })
+})
+
+app.get('/api/admin/screenshot/:reference', async (request, response) => {
+  const failure = adminAuthError(request)
+  if (failure) return response.status(failure.status).json({ error: failure.error })
+  if (!pool) return response.status(500).json({ error: 'Database is not configured.' })
+
+  const { rows } = await pool.query(
+    'SELECT payment_screenshot, screenshot_type FROM kinaara_participants WHERE payment_id = $1 AND payment_screenshot IS NOT NULL',
+    [String(request.params.reference || '').toUpperCase()],
+  )
+  if (rows.length !== 1) return response.status(404).json({ error: 'Screenshot not found.' })
+  response.set('Content-Type', rows[0].screenshot_type)
+  response.set('Cache-Control', 'no-store')
+  return response.send(rows[0].payment_screenshot)
+})
+
+app.post('/api/admin/reject-upi', async (request, response) => {
+  const failure = adminAuthError(request)
+  if (failure) return response.status(failure.status).json({ error: failure.error })
+  if (!pool) return response.status(500).json({ error: 'Database is not configured.' })
+
+  const reference = String(request.body?.reference || '').trim().toUpperCase()
+  const { rows } = await pool.query(
+    "UPDATE kinaara_participants SET status = 'upi_rejected', updated_at = NOW() WHERE payment_mode = 'upi_manual' AND payment_id = $1 AND status = 'upi_provisional' RETURNING id",
+    [reference],
+  )
+  if (rows.length !== 1) return response.status(404).json({ error: 'No pending UPI payment matches that reference.' })
+  participants.delete(rows[0].id)
   return response.json({ success: true })
 })
 
@@ -272,6 +415,13 @@ app.post('/api/payu/callback', async (request, response) => {
     console.error('Could not persist payment participant:', error.message)
   }
   return response.redirect(303, '/?payment=success')
+})
+
+app.use((error, _request, response, next) => {
+  if (error?.type === 'entity.too.large') {
+    return response.status(413).json({ error: 'That image is too large. Please upload a screenshot under 5 MB.' })
+  }
+  return next(error)
 })
 
 app.use(express.static(path.join(rootDir, 'dist')))

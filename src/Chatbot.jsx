@@ -32,7 +32,7 @@ const topics = [
   {
     label: 'How to pay',
     keywords: ['pay', 'payment', 'upi', 'gpay', 'google pay', 'phonepe', 'paytm', 'card', 'netbanking', 'reserve', 'book', 'register', 'seat', 'join'],
-    answer: 'Open the Join page and press Reserve. Fill in your name, age and gender, tick the two boxes, then pay by card or net banking, or with UPI. For UPI, scan the QR or enter the UPI ID in any UPI app, pay ₹399, then press "I have paid". Your seat is confirmed once we see the payment.',
+    answer: 'Open the Join page and press Reserve. Fill in your name, age and gender, tick the two boxes, then pay by card or net banking, or with UPI. For UPI, scan the QR or enter the UPI ID in any UPI app, pay ₹399, then upload a screenshot showing the transaction ID. Your seat is reserved right away and confirmed once we verify the payment. Your seat is confirmed once we see the payment.',
   },
   {
     label: 'What is Kinaara?',
