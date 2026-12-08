@@ -223,7 +223,7 @@ const mailUser = process.env.SMTP_USER
 const mailPass = process.env.SMTP_PASS
 const mailHost = process.env.SMTP_HOST || 'smtp.gmail.com'
 const mailPort = Number(process.env.SMTP_PORT || 465)
-const mailFrom = process.env.MAIL_FROM || 'Kinaara <kinaarasafespace@gmail.com>'
+const mailFrom = process.env.MAIL_FROM || 'Kinaara <hello@kinaarasafespace.in>'
 let mailTransport = null
 
 function getMailTransport() {
@@ -262,7 +262,6 @@ async function deliverMail(mail) {
         subject: mail.subject,
         htmlContent: mail.htmlForApi,
         textContent: mail.text,
-        attachment: mail.attachments.map((file) => ({ name: file.filename, content: file.content.toString('base64') })),
       }),
     })
     if (!response.ok) throw new Error(`Brevo ${response.status}: ${(await response.text()).slice(0, 200)}`)
@@ -286,12 +285,12 @@ async function buildConfirmationMail(participant, ticketCode, subjectPrefix = ''
       <p>Hi ${name},</p>
       <p>Your seat at the Kinaara circle is confirmed.</p>
       <p><strong>Date:</strong> 31 January 2027, 4 PM&ndash;6 PM<br>
-      <strong>Venue:</strong> Trinity Art Commune, Versova, Mumbai<br>
-      There is a caf&eacute; attached to the studio for food and beverages.</p>
-      <p><strong>Your entry pass</strong> &ndash; show this QR code at the door (also attached as kinaara-ticket.png):</p>
+      <strong>Venue:</strong> Trinity Art Commune, Versova, Mumbai</p>
+      <p><strong>Your entry pass</strong> &ndash; show this QR code at the door:</p>
       <p><img src="${qrSrc}" alt="Kinaara entry QR code" width="240" height="240" style="display:block"></p>
       <p>Ticket code: <strong>${escapeHtml(ticketCode)}</strong></p>
-      <p>Questions? Call Ameya on 9152414173 or Aditi on 7559490406, or reply to this email.</p>
+      <p>Questions? Call Ameya on 9152414173 or Aditi on 7559490406.</p>
+      <p style="font-size:13px;color:#6b5a5e">Please do not reply to this email &ndash; this mailbox is not monitored.</p>
       <p>See you there,<br>Kinaara</p></div>`
   return {
     from: mailFrom,
@@ -305,18 +304,19 @@ async function buildConfirmationMail(participant, ticketCode, subjectPrefix = ''
       '',
       'Date: 31 January 2027, 4 PM-6 PM',
       'Venue: Trinity Art Commune, Versova, Mumbai',
-      'There is a cafe attached to the studio for food and beverages.',
       '',
-      `Your entry pass is attached (kinaara-ticket.png). Show the QR code at the door. Ticket code: ${ticketCode}`,
+      `Your entry pass: show the QR code in this email at the door. Ticket code: ${ticketCode}`,
       '',
-      'Questions? Call Ameya on 9152414173 or Aditi on 7559490406, or reply to this email.',
+      'Questions? Call Ameya on 9152414173 or Aditi on 7559490406.',
+      '',
+      'Please do not reply to this email - this mailbox is not monitored.',
       '',
       'See you there,',
       'Kinaara',
     ].join('\n'),
     html: render('cid:kinaara-ticket'),
     htmlForApi: render(`${publicBaseUrl}/ticket-qr/${encodeURIComponent(ticketCode)}.png`),
-    attachments: [{ filename: 'kinaara-ticket.png', content: qrPng, contentType: 'image/png', cid: 'kinaara-ticket' }],
+    attachments: [{ filename: 'kinaara-ticket.png', content: qrPng, contentType: 'image/png', cid: 'kinaara-ticket', contentDisposition: 'inline' }],
   }
 }
 

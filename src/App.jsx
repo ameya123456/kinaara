@@ -509,7 +509,6 @@ export default function App() {
           <p><CalendarDays size={17} /> 31 January 2027 · 4 PM–6 PM</p>
           <a href="https://www.google.com/maps/search/?api=1&query=Trinity+Art+Commune+Versova+Mumbai" target="_blank" rel="noreferrer"><MapPin size={17} /> Trinity Art Commune, Versova, Mumbai</a>
         </div>
-        <p className="cafe-note">Café attached to the studio for food &amp; beverages.</p>
         <button
           className="join-button checkout-button"
           type="button"
@@ -554,6 +553,7 @@ export default function App() {
             </button>
             <p className="eyebrow">31 January 2027 · 4 PM–6 PM</p>
             <h2 id="reservation-title">Reserve your seat</h2>
+            <p className="form-venue-note">Café attached to the studio for food &amp; beverages.</p>
             <div className="participant-form">
               <label>
                 <span>Name</span>
