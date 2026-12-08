@@ -226,8 +226,40 @@ const mailPort = Number(process.env.SMTP_PORT || 465)
 const mailFrom = process.env.MAIL_FROM || 'Kinaara <kinaarasafespace@gmail.com>'
 let mailTransport = null
 
+const brevoApiKey = process.env.BREVO_API_KEY
+
+// Sends through Brevo's HTTPS API (port 443), which works where outbound SMTP is blocked.
+function createBrevoTransport() {
+  return {
+    async sendMail(mail) {
+      const match = /^\s*(?:"?([^"<]*?)"?\s*)?<([^>]+)>\s*$/.exec(mailFrom)
+      const sender = match ? { name: (match[1] || '').trim() || undefined, email: match[2].trim() } : { email: mailFrom.trim() }
+      const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': brevoApiKey, 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          sender,
+          to: [{ email: mail.to }],
+          subject: mail.subject,
+          textContent: mail.text,
+          // Brevo has no cid inline images; the QR stays as an attachment.
+          htmlContent: mail.html.replace(/<p><img src="cid:[^>]*><\/p>/, ''),
+          attachment: (mail.attachments || []).map((a) => ({ name: a.filename, content: a.content.toString('base64') })),
+        }),
+        signal: AbortSignal.timeout(20000),
+      })
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '')
+        throw new Error(`Brevo API ${res.status}: ${detail.slice(0, 300)}`)
+      }
+    },
+  }
+}
+
 function getMailTransport() {
-  if (!mailTransport && mailUser && mailPass) {
+  if (!mailTransport && brevoApiKey) {
+    mailTransport = createBrevoTransport()
+  } else if (!mailTransport && mailUser && mailPass) {
     mailTransport = nodemailer.createTransport({
       host: mailHost,
       port: mailPort,
@@ -243,7 +275,7 @@ function getMailTransport() {
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-if (getMailTransport()) console.log(`Email: sending confirmations via ${mailHost}:${mailPort} as ${mailFrom}`)
+if (getMailTransport()) console.log(brevoApiKey ? `Email: sending confirmations via Brevo HTTP API as ${mailFrom}` : `Email: sending confirmations via ${mailHost}:${mailPort} as ${mailFrom}`)
 else console.log('Email: not configured (set SMTP_USER and SMTP_PASS) - confirmation emails are disabled')
 
 async function buildConfirmationMail(participant, ticketCode, subjectPrefix = '') {
@@ -566,7 +598,7 @@ app.post('/api/admin/test-email', async (request, response) => {
   if (failure) return response.status(failure.status).json({ error: failure.error })
 
   const transport = getMailTransport()
-  if (!transport) return response.status(503).json({ error: 'Email is not configured. Set SMTP_USER and SMTP_PASS (and SMTP_HOST for Brevo) in Railway.' })
+  if (!transport) return response.status(503).json({ error: 'Email is not configured. Set BREVO_API_KEY in Railway.' })
 
   const to = String(request.body?.to || '').trim().toLowerCase()
   if (!EMAIL_PATTERN.test(to)) return response.status(400).json({ error: 'Enter a valid email address.' })
