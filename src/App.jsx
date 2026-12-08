@@ -147,10 +147,6 @@ export default function App() {
   }
 
   const UPI_ID = 'ameya.kanawade-1@okaxis'
-  const upiLink = upiSession
-    ? `upi://pay?pa=${UPI_ID}&pn=${encodeURIComponent('Ameya Kanawade')}&am=399&cu=INR&tn=${encodeURIComponent(upiSession.reference)}`
-    : ''
-
   const registerParticipant = async () => {
     const registrationResponse = await fetch('/api/register-participant', {
       method: 'POST',
@@ -208,7 +204,7 @@ export default function App() {
       if (!response.ok) throw new Error(result.error || 'Could not submit UPI payment.')
       setUpiStage('waiting')
       setShowParticipantForm(false)
-      setPaymentStatus(`Waiting for your UPI payment (ref ${upiSession.reference}) to be confirmed. Keep this page open.`)
+      setPaymentStatus('Waiting for your UPI payment to be confirmed. Keep this page open.')
     } catch (error) {
       setUpiError(error.message || 'Could not submit UPI payment.')
     } finally {
@@ -616,8 +612,7 @@ export default function App() {
                     </>
                   ) : (
                     <>
-                      <p>Add this note when paying: <strong>{upiSession?.reference}</strong></p>
-                      <a className="upi-app-link" href={upiLink}>Open UPI app (mobile)</a>
+                      <p className="upi-fallback">Scan the QR code or enter the UPI ID in any UPI app, pay ₹399. Then press "I have paid".</p>
                       {upiError && <p className="payment-status" role="alert">{upiError}</p>}
                       <button
                         className="join-button checkout-button"
