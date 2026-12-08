@@ -241,17 +241,28 @@ function getMailTransport() {
   return mailTransport
 }
 
+const resendKey = process.env.RESEND_API_KEY
+const resendBase = process.env.RESEND_API_BASE || 'https://api.resend.com'
 const brevoKey = process.env.BREVO_API_KEY
 const brevoBase = process.env.BREVO_API_BASE || 'https://api.brevo.com/v3'
-const mailEnabled = () => Boolean(brevoKey || getMailTransport())
+const mailEnabled = () => Boolean(resendKey || brevoKey || getMailTransport())
 
 function parseSender(from) {
   const match = /^(.*)<([^>]+)>\s*$/.exec(from.trim())
   return match ? { name: match[1].trim().replace(/^"|"$/g, '') || 'Kinaara', email: match[2].trim() } : { name: 'Kinaara', email: from.trim() }
 }
 
-// Sends through Brevo's HTTPS API when BREVO_API_KEY is set (works on every Railway plan), otherwise through SMTP.
+// Sends through an HTTPS email API (Resend, then Brevo) when a key is set - these work on every Railway plan - otherwise SMTP.
 async function deliverMail(mail) {
+  if (resendKey) {
+    const response = await fetch(`${resendBase}/emails`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: mail.from, to: [mail.to], subject: mail.subject, html: mail.htmlForApi, text: mail.text }),
+    })
+    if (!response.ok) throw new Error(`Resend ${response.status}: ${(await response.text()).slice(0, 200)}`)
+    return
+  }
   if (brevoKey) {
     const response = await fetch(`${brevoBase}/smtp/email`, {
       method: 'POST',
@@ -272,9 +283,10 @@ async function deliverMail(mail) {
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-if (brevoKey) console.log(`Email: sending confirmations through the Brevo API as ${mailFrom}`)
+if (resendKey) console.log(`Email: sending confirmations through the Resend API as ${mailFrom}`)
+else if (brevoKey) console.log(`Email: sending confirmations through the Brevo API as ${mailFrom}`)
 else if (getMailTransport()) console.log(`Email: sending confirmations via SMTP ${mailHost}:${mailPort} as ${mailFrom}`)
-else console.log('Email: not configured (set BREVO_API_KEY, or SMTP_USER and SMTP_PASS) - confirmation emails are disabled')
+else console.log('Email: not configured (set RESEND_API_KEY, or BREVO_API_KEY, or SMTP_USER and SMTP_PASS) - confirmation emails are disabled')
 
 async function buildConfirmationMail(participant, ticketCode, subjectPrefix = '') {
   const name = escapeHtml(participant.name)
@@ -598,7 +610,7 @@ app.post('/api/admin/test-email', async (request, response) => {
   const failure = adminAuthError(request)
   if (failure) return response.status(failure.status).json({ error: failure.error })
 
-  if (!mailEnabled()) return response.status(503).json({ error: 'Email is not configured. Set BREVO_API_KEY (and MAIL_FROM) in Railway.' })
+  if (!mailEnabled()) return response.status(503).json({ error: 'Email is not configured. Set RESEND_API_KEY (and MAIL_FROM) in Railway.' })
 
   const to = String(request.body?.to || '').trim().toLowerCase()
   if (!EMAIL_PATTERN.test(to)) return response.status(400).json({ error: 'Enter a valid email address.' })
