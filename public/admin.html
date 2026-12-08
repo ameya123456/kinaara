@@ -14,6 +14,9 @@
       input { width:100%; box-sizing:border-box; height:46px; padding:0 12px; border:1px solid #b9a9a0; background:#fff; font-size:16px; }
       button { min-height:44px; padding:0 18px; border:0; background:#40242a; color:#fff; font-size:15px; cursor:pointer; }
       button.secondary { background:transparent; color:#40242a; border:1px solid #40242a; }
+      h2 { font-size:20px; margin:24px 0 0; }
+      details { margin-top:28px; }
+      summary { cursor:pointer; font-weight:600; min-height:44px; display:flex; align-items:center; }
       ul { list-style:none; margin:20px 0; padding:0; }
       li { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px; padding:14px; margin-bottom:10px; background:#fff; }
       .meta { font-size:14px; color:#5b4a4e; }
@@ -24,8 +27,8 @@
   </head>
   <body>
     <main>
-      <h1>UPI payments to confirm</h1>
-      <p>Check each payment in your Google Pay history (₹399, name and time), then press Confirm. The customer's page switches to "Payment successful" within a few seconds.</p>
+      <h1>UPI payments to check</h1>
+      <p>Payments that pass every automatic check are confirmed instantly - you do not need to do anything for them. Only the ones under "Needs your confirmation" are waiting for you. Check the "Auto-confirmed" section against your bank whenever you can.</p>
       <label for="token">Admin token (saved on this device)</label>
       <input id="token" type="password" autocomplete="off" />
       <div class="row">
@@ -33,11 +36,38 @@
         <button id="forget" type="button" class="secondary">Forget token</button>
       </div>
       <p id="message" role="status"></p>
+      <h2>Check in a guest</h2>
+      <p>Scan the QR code on the guest's email pass with your phone camera, or type the ticket code.</p>
+      <div class="row">
+        <input id="ticketCode" type="text" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="TICKET CODE" style="max-width:280px;text-transform:uppercase;letter-spacing:2px;font-weight:700" />
+        <button id="checkin" type="button">Check in</button>
+      </div>
+      <p id="checkinResult" role="status" style="font-size:20px;font-weight:700"></p>
+      <details>
+        <summary>Send a test email</summary>
+        <p>Sends a sample confirmation (with a test QR code) to check that email is set up.</p>
+        <div class="row">
+          <input id="testTo" type="email" placeholder="your@email.com" style="max-width:320px" />
+          <button id="testSend" type="button">Send test</button>
+        </div>
+        <p id="testResult" role="status" style="font-weight:600"></p>
+      </details>
+      <h2>Needs your confirmation</h2>
       <ul id="list"></ul>
+      <details id="auditBox">
+        <summary id="auditSummary">Auto-confirmed (audit when you can)</summary>
+        <div class="row">
+          <button id="verifyAll" type="button" class="secondary">Mark all as verified</button>
+        </div>
+        <ul id="auditList"></ul>
+      </details>
     </main>
     <script>
       const tokenInput = document.getElementById('token')
       const list = document.getElementById('list')
+      const auditList = document.getElementById('auditList')
+      const auditSummary = document.getElementById('auditSummary')
+      let currentAuto = []
       const message = document.getElementById('message')
       tokenInput.value = localStorage.getItem('kinaaraAdminToken') || ''
 
@@ -51,7 +81,11 @@
           return
         }
         list.textContent = ''
-        message.textContent = data.pending.length ? `${data.pending.length} waiting` : 'No payments are waiting.'
+        auditList.textContent = ''
+        const waiting = data.pending.filter((item) => !item.auto_confirmed)
+        currentAuto = data.pending.filter((item) => item.auto_confirmed)
+        message.textContent = waiting.length ? `${waiting.length} waiting for you` : 'Nothing is waiting for you.'
+        auditSummary.textContent = `Auto-confirmed (audit when you can) - ${currentAuto.length}`
         data.pending.forEach((item) => {
           const li = document.createElement('li')
           const info = document.createElement('div')
@@ -60,10 +94,22 @@
           const meta = document.createElement('div')
           meta.className = 'meta'
           meta.textContent = `Age ${item.age} · ${item.gender} · ${new Date(item.created_at).toLocaleString()}`
+          const mail = document.createElement('div')
+          mail.className = 'meta'
+          const mailLink = document.createElement('a')
+          mailLink.href = `mailto:${item.email || ''}`
+          mailLink.textContent = item.email || 'not given'
+          mail.append('Email: ', mailLink)
+          const wa = document.createElement('div')
+          wa.className = 'meta'
+          const waLink = document.createElement('a')
+          waLink.href = `https://wa.me/91${item.whatsapp || ''}`
+          waLink.textContent = item.whatsapp ? `+91 ${item.whatsapp}` : 'not given'
+          wa.append('WhatsApp: ', waLink)
           const check = document.createElement('div')
           check.className = 'meta'
-          check.textContent = item.validation_note || 'No automatic check recorded'
-          info.append(name, meta, check)
+          check.textContent = (item.auto_confirmed ? 'AUTO-CONFIRMED (seat already confirmed) - ' : '') + (item.validation_note || 'No automatic check recorded')
+          info.append(name, meta, mail, wa, check)
 
           const actions = document.createElement('div')
           actions.className = 'row'
@@ -82,7 +128,7 @@
           const reject = document.createElement('button')
           reject.type = 'button'
           reject.className = 'secondary'
-          reject.textContent = 'Reject'
+          reject.textContent = item.auto_confirmed ? 'Revoke' : 'Reject'
           reject.addEventListener('click', async () => {
             if (!confirm(`Reject the payment from ${item.name}?`)) return
             const result = await fetch('/api/admin/reject-upi', {
@@ -99,7 +145,7 @@
           })
           const button = document.createElement('button')
           button.type = 'button'
-          button.textContent = 'Confirm payment'
+          button.textContent = item.auto_confirmed ? 'Verified, keep' : 'Confirm payment'
           button.addEventListener('click', async () => {
             button.disabled = true
             const result = await fetch('/api/admin/confirm-upi', {
@@ -118,11 +164,59 @@
           })
           actions.append(view, reject, button)
           li.append(info, actions)
-          list.append(li)
+          ;(item.auto_confirmed ? auditList : list).append(li)
         })
       }
 
       document.getElementById('load').addEventListener('click', load)
+      document.getElementById('testSend').addEventListener('click', async () => {
+        const result = document.getElementById('testResult')
+        result.textContent = 'Sending...'
+        const response = await fetch('/api/admin/test-email', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-token': tokenInput.value },
+          body: JSON.stringify({ to: document.getElementById('testTo').value }),
+        })
+        const data = await response.json()
+        result.textContent = response.ok ? 'Sent - check the inbox (and spam folder).' : (data.error || 'Could not send.')
+      })
+      const ticketCode = document.getElementById('ticketCode')
+      const checkinResult = document.getElementById('checkinResult')
+      async function checkIn(code) {
+        if (!tokenInput.value) {
+          checkinResult.textContent = 'Enter the admin token above first.'
+          return
+        }
+        checkinResult.textContent = 'Checking...'
+        const response = await fetch('/api/admin/checkin', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-token': tokenInput.value },
+          body: JSON.stringify({ code }),
+        })
+        const data = await response.json()
+        if (response.ok && data.alreadyCheckedIn) checkinResult.textContent = `⚠ ${data.name} was already checked in at ${new Date(data.checkedInAt).toLocaleTimeString()}`
+        else if (response.ok) checkinResult.textContent = `✅ Welcome, ${data.name}`
+        else checkinResult.textContent = `❌ ${data.error || 'Could not check in.'}${data.name ? ' (' + data.name + ')' : ''}`
+      }
+      document.getElementById('checkin').addEventListener('click', () => checkIn(ticketCode.value.trim()))
+      const scanned = new URLSearchParams(location.search).get('checkin')
+      if (scanned) {
+        ticketCode.value = scanned
+        checkIn(scanned)
+        history.replaceState(null, '', location.pathname)
+      }
+      document.getElementById('verifyAll').addEventListener('click', async () => {
+        if (!currentAuto.length || !confirm(`Mark ${currentAuto.length} auto-confirmed payment(s) as verified?`)) return
+        for (const item of currentAuto) {
+          await fetch('/api/admin/confirm-upi', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-admin-token': tokenInput.value },
+            body: JSON.stringify({ reference: item.reference }),
+          })
+        }
+        message.textContent = 'Marked as verified.'
+        load()
+      })
       document.getElementById('forget').addEventListener('click', () => {
         localStorage.removeItem('kinaaraAdminToken')
         tokenInput.value = ''

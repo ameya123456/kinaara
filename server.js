@@ -6,6 +6,9 @@ import dotenv from 'dotenv'
 import pg from 'pg'
 import { google } from 'googleapis'
 import { createWorker } from 'tesseract.js'
+import nodemailer from 'nodemailer'
+import QRCode from 'qrcode'
+import dns from 'node:dns/promises'
 
 dotenv.config()
 
@@ -57,6 +60,15 @@ async function ensureParticipantTable() {
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS screenshot_type TEXT')
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS upi_utr TEXT')
   await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS validation_note TEXT')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS phone TEXT')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS email TEXT')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS email_sent_at TIMESTAMPTZ')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS whatsapp TEXT')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS ticket_code TEXT')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMPTZ')
+  await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS kinaara_ticket_code_unique ON kinaara_participants (ticket_code) WHERE ticket_code IS NOT NULL')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS auto_confirmed BOOLEAN NOT NULL DEFAULT FALSE')
+  await pool.query('ALTER TABLE kinaara_participants ADD COLUMN IF NOT EXISTS admin_verified BOOLEAN NOT NULL DEFAULT FALSE')
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS kinaara_upi_utr_unique ON kinaara_participants (upi_utr) WHERE upi_utr IS NOT NULL')
   const { rows } = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_name = 'kinaara_participants' AND column_name = 'order_id'")
   if (rows.length) {
@@ -96,12 +108,12 @@ async function loadParticipant(id) {
   if (!pool) return null
   try {
     const { rows } = await pool.query(
-      'SELECT name, age, gender, event_name, status, payment_id FROM kinaara_participants WHERE id = $1',
+      'SELECT name, age, gender, email, event_name, status, payment_id FROM kinaara_participants WHERE id = $1',
       [id],
     )
     if (!rows[0]) return null
     const row = rows[0]
-    const participant = { name: row.name, age: row.age, gender: row.gender, eventName: row.event_name, status: row.status, txnid: row.status === 'payment_pending' ? row.payment_id : null }
+    const participant = { name: row.name, age: row.age, gender: row.gender, email: row.email, eventName: row.event_name, status: row.status, txnid: row.status === 'payment_pending' ? row.payment_id : null }
     participants.set(id, participant)
     return participant
   } catch (error) {
@@ -115,6 +127,18 @@ app.post('/api/register-participant', async (request, response) => {
   const age = Number(request.body?.age)
   const gender = String(request.body?.gender || '').trim()
   const eventName = String(request.body?.eventName || '31 January 2027 Kinaara Circle')
+  const email = String(request.body?.email || '').trim().toLowerCase()
+
+  if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    return response.status(400).json({ error: 'Please enter a valid email address.' })
+  }
+  if (!(await emailDomainCanReceiveMail(email))) {
+    return response.status(400).json({ error: 'That email domain does not look right. Please check the spelling of your email address.' })
+  }
+  const whatsapp = String(request.body?.whatsapp || '').replace(/\D/g, '').slice(-10)
+  if (!/^[6-9]\d{9}$/.test(whatsapp)) {
+    return response.status(400).json({ error: 'Please enter a valid 10-digit WhatsApp number.' })
+  }
 
   if (name.length < 2 || !Number.isInteger(age) || age < 18 || age > 100 || !gender) {
     return response.status(400).json({ error: 'Please provide a valid name, gender and an age of 18 or above.' })
@@ -125,14 +149,14 @@ app.post('/api/register-participant', async (request, response) => {
     return response.status(400).json({ error: 'Photo and video consent is required to reserve a seat.' })
   }
   const participantId = crypto.randomUUID()
-  participants.set(participantId, { name, age, gender, eventName, status: 'payment_pending' })
+  participants.set(participantId, { name, age, gender, email, whatsapp, eventName, status: 'payment_pending' })
 
   try {
     if (pool) {
       await pool.query(`
-        INSERT INTO kinaara_participants (id, name, age, gender, event_name, status, photo_consent)
-        VALUES ($1, $2, $3, $4, $5, 'payment_pending', $6)
-      `, [participantId, name, age, gender, eventName, photoConsent])
+        INSERT INTO kinaara_participants (id, name, age, gender, event_name, status, photo_consent, email, whatsapp)
+        VALUES ($1, $2, $3, $4, $5, 'payment_pending', $6, $7, $8)
+      `, [participantId, name, age, gender, eventName, photoConsent, email, whatsapp])
     }
 
     await appendToGoogleSheet([new Date().toISOString(), name, age, gender, eventName, 'payment_pending', participantId])
@@ -141,6 +165,150 @@ app.post('/api/register-participant', async (request, response) => {
     return response.status(500).json({ error: 'Could not register participant.' })
   }
 })
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+
+// Rejects addresses whose domain has no mail server (typos such as "gmial.con"). Lookup hiccups never block a guest.
+async function emailDomainCanReceiveMail(email) {
+  const domain = email.split('@')[1]
+  try {
+    const records = await Promise.race([
+      dns.resolveMx(domain),
+      new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('timeout'), { code: 'ETIMEOUT' })), 4000)),
+    ])
+    return records.length > 0
+  } catch (error) {
+    if (error.code === 'ENOTFOUND' || error.code === 'ENODATA') {
+      try {
+        return (await dns.resolve4(domain)).length > 0
+      } catch {
+        return false
+      }
+    }
+    return true
+  }
+}
+
+const publicBaseUrl = (process.env.PUBLIC_BASE_URL || `http://localhost:${port}`).replace(/\/$/, '')
+
+const TICKET_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+// 8 characters, all caps, no look-alike characters (0/O, 1/I).
+function newTicketCode() {
+  return Array.from(crypto.randomBytes(8), (byte) => TICKET_ALPHABET[byte % TICKET_ALPHABET.length]).join('')
+}
+
+async function ensureTicketCode(participantId, participant) {
+  if (participant.ticketCode) return participant.ticketCode
+  if (!pool) {
+    participant.ticketCode = newTicketCode()
+    return participant.ticketCode
+  }
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      const { rows } = await pool.query(
+        'UPDATE kinaara_participants SET ticket_code = COALESCE(ticket_code, $2) WHERE id = $1 RETURNING ticket_code',
+        [participantId, newTicketCode()],
+      )
+      participant.ticketCode = rows[0].ticket_code
+      return participant.ticketCode
+    } catch (error) {
+      if (error.code !== '23505') throw error
+    }
+  }
+  throw new Error('Could not create a unique ticket code')
+}
+
+const mailUser = process.env.SMTP_USER
+const mailPass = process.env.SMTP_PASS
+const mailHost = process.env.SMTP_HOST || 'smtp.gmail.com'
+const mailPort = Number(process.env.SMTP_PORT || 465)
+const mailFrom = process.env.MAIL_FROM || 'Kinaara <kinaarasafespace@gmail.com>'
+let mailTransport = null
+
+function getMailTransport() {
+  if (!mailTransport && mailUser && mailPass) {
+    mailTransport = nodemailer.createTransport({
+      host: mailHost,
+      port: mailPort,
+      secure: process.env.SMTP_SECURE ? process.env.SMTP_SECURE === 'true' : mailPort === 465,
+      requireTLS: mailPort === 587,
+      auth: { user: mailUser, pass: mailPass },
+    })
+  } else if (!mailTransport && process.env.SMTP_HOST && !mailUser) {
+    mailTransport = nodemailer.createTransport({ host: mailHost, port: mailPort, secure: false, ignoreTLS: true })
+  }
+  return mailTransport
+}
+
+const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+if (getMailTransport()) console.log(`Email: sending confirmations via ${mailHost}:${mailPort} as ${mailFrom}`)
+else console.log('Email: not configured (set SMTP_USER and SMTP_PASS) - confirmation emails are disabled')
+
+async function buildConfirmationMail(participant, ticketCode, subjectPrefix = '') {
+  const name = escapeHtml(participant.name)
+  const checkInUrl = `${publicBaseUrl}/admin.html?checkin=${encodeURIComponent(ticketCode)}`
+  const qrPng = await QRCode.toBuffer(checkInUrl, { type: 'png', width: 640, margin: 4, errorCorrectionLevel: 'H' })
+  return {
+    from: mailFrom,
+    to: participant.email,
+    subject: `${subjectPrefix}Your Kinaara seat is confirmed`,
+    text: [
+      `Hi ${participant.name},`,
+      '',
+      'Your seat at the Kinaara circle is confirmed.',
+      '',
+      'Date: 31 January 2027, 4 PM-6 PM',
+      'Venue: Trinity Art Commune, Versova, Mumbai',
+      'There is a cafe attached to the studio for food and beverages.',
+      '',
+      `Your entry pass is attached (kinaara-ticket.png). Show the QR code at the door. Ticket code: ${ticketCode}`,
+      '',
+      'Questions? Call Ameya on 9152414173 or Aditi on 7559490406, or reply to this email.',
+      '',
+      'See you there,',
+      'Kinaara',
+    ].join('\n'),
+    html: `<div style="font-family:Georgia,serif;color:#40242a;line-height:1.6;max-width:520px">
+      <h2 style="font-weight:500">Your seat is confirmed</h2>
+      <p>Hi ${name},</p>
+      <p>Your seat at the Kinaara circle is confirmed.</p>
+      <p><strong>Date:</strong> 31 January 2027, 4 PM&ndash;6 PM<br>
+      <strong>Venue:</strong> Trinity Art Commune, Versova, Mumbai<br>
+      There is a caf&eacute; attached to the studio for food and beverages.</p>
+      <p><strong>Your entry pass</strong> &ndash; show this QR code at the door (also attached as kinaara-ticket.png):</p>
+      <p><img src="cid:kinaara-ticket" alt="Kinaara entry QR code" width="240" height="240" style="display:block"></p>
+      <p>Ticket code: <strong>${escapeHtml(ticketCode)}</strong></p>
+      <p>Questions? Call Ameya on 9152414173 or Aditi on 7559490406, or reply to this email.</p>
+      <p>See you there,<br>Kinaara</p></div>`,
+    attachments: [{ filename: 'kinaara-ticket.png', content: qrPng, contentType: 'image/png', cid: 'kinaara-ticket' }],
+  }
+}
+
+// Emails the seat confirmation once per participant. Never blocks or fails a payment.
+async function sendSeatConfirmedEmail(participantId, participant) {
+  const transport = getMailTransport()
+  if (!transport || !participant?.email) return
+  try {
+    if (pool) {
+      const claim = await pool.query(
+        'UPDATE kinaara_participants SET email_sent_at = NOW() WHERE id = $1 AND email_sent_at IS NULL RETURNING id',
+        [participantId],
+      )
+      if (claim.rowCount !== 1) return
+    } else if (participant.emailSent) {
+      return
+    }
+
+    const ticketCode = await ensureTicketCode(participantId, participant)
+    await transport.sendMail(await buildConfirmationMail(participant, ticketCode))
+    participant.emailSent = true
+  } catch (error) {
+    console.error('Confirmation email failed:', error.message)
+    if (pool) await pool.query('UPDATE kinaara_participants SET email_sent_at = NULL WHERE id = $1', [participantId]).catch(() => {})
+  }
+}
 
 async function markPaid(participantId, participant) {
   participant.status = 'paid'
@@ -151,6 +319,7 @@ async function markPaid(participantId, participant) {
     new Date().toISOString(), participant.name, participant.age, participant.gender,
     participant.eventName, 'paid', participant.paymentId,
   ])
+  sendSeatConfirmedEmail(participantId, participant)
 }
 
 const IMAGE_TYPES = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' }
@@ -234,6 +403,8 @@ app.post('/api/upi-screenshot', express.raw({ type: Object.keys(IMAGE_TYPES), li
   }
 
   const reference = `KIN-${participantId.slice(0, 6).toUpperCase()}`
+  const autoConfirm = Boolean(analysis && analysis.utr && analysis.amountOk && analysis.payeeOk && analysis.succeeded)
+  const newStatus = autoConfirm ? 'paid' : 'upi_provisional'
   const notes = analysis
     ? [
         `UTR ${analysis.utr}`,
@@ -246,10 +417,11 @@ app.post('/api/upi-screenshot', express.raw({ type: Object.keys(IMAGE_TYPES), li
   try {
     await pool.query(`
       UPDATE kinaara_participants
-      SET status = 'upi_provisional', payment_id = $2, payment_mode = 'upi_manual',
-          payment_screenshot = $3, screenshot_type = $4, upi_utr = $5, validation_note = $6, updated_at = NOW()
+      SET status = $7, payment_id = $2, payment_mode = 'upi_manual',
+          payment_screenshot = $3, screenshot_type = $4, upi_utr = $5, validation_note = $6,
+          auto_confirmed = $8, updated_at = NOW()
       WHERE id = $1 AND status <> 'paid'
-    `, [participantId, reference, request.body, type, analysis?.utr || null, notes])
+    `, [participantId, reference, request.body, type, analysis?.utr || null, notes, newStatus, autoConfirm])
   } catch (error) {
     if (error.code === '23505') {
       return response.status(409).json({ error: 'This transaction has already been used for another registration. Please contact us if you think this is a mistake.' })
@@ -257,9 +429,20 @@ app.post('/api/upi-screenshot', express.raw({ type: Object.keys(IMAGE_TYPES), li
     console.error('Could not save UPI screenshot:', error.message)
     return response.status(500).json({ error: 'Could not save your screenshot. Please try again.' })
   }
-  participant.status = 'upi_provisional'
+  participant.status = newStatus
   participant.paymentId = reference
-  return response.json({ success: true, status: 'upi_provisional' })
+  if (autoConfirm) {
+    try {
+      await appendToGoogleSheet([
+        new Date().toISOString(), participant.name, participant.age, participant.gender,
+        participant.eventName, 'paid', reference,
+      ])
+    } catch (error) {
+      console.error('Could not append UPI payment to sheet:', error.message)
+    }
+    sendSeatConfirmedEmail(participantId, participant)
+  }
+  return response.json({ success: true, status: newStatus })
 })
 
 app.get('/api/payment-status/:id', async (request, response) => {
@@ -285,10 +468,11 @@ app.get('/api/admin/pending-upi', async (request, response) => {
   if (!pool) return response.status(500).json({ error: 'Database is not configured.' })
 
   const { rows } = await pool.query(`
-    SELECT name, age, gender, payment_id AS reference, created_at, upi_utr, validation_note,
+    SELECT name, age, gender, email, whatsapp, payment_id AS reference, created_at, upi_utr, validation_note, status, auto_confirmed,
            (payment_screenshot IS NOT NULL) AS has_screenshot
     FROM kinaara_participants
-    WHERE payment_mode = 'upi_manual' AND status = 'upi_provisional'
+    WHERE payment_mode = 'upi_manual'
+      AND (status = 'upi_provisional' OR (status = 'paid' AND auto_confirmed AND NOT admin_verified))
     ORDER BY created_at DESC
   `)
   return response.json({ pending: rows })
@@ -303,10 +487,17 @@ app.post('/api/admin/confirm-upi', async (request, response) => {
   if (!pool) return response.status(500).json({ error: 'Database is not configured.' })
 
   const { rows } = await pool.query(
-    "SELECT id FROM kinaara_participants WHERE payment_mode = 'upi_manual' AND payment_id = $1 AND status = 'upi_provisional'",
+    `SELECT id, status FROM kinaara_participants
+     WHERE payment_mode = 'upi_manual' AND payment_id = $1
+       AND (status = 'upi_provisional' OR (status = 'paid' AND auto_confirmed AND NOT admin_verified))`,
     [reference],
   )
   if (rows.length !== 1) return response.status(404).json({ error: 'No single pending UPI payment matches that reference.' })
+
+  if (rows[0].status === 'paid') {
+    await pool.query('UPDATE kinaara_participants SET admin_verified = TRUE, updated_at = NOW() WHERE id = $1', [rows[0].id])
+    return response.json({ success: true })
+  }
 
   const participant = await loadParticipant(rows[0].id)
   participant.paymentId = reference
@@ -341,12 +532,52 @@ app.post('/api/admin/reject-upi', async (request, response) => {
 
   const reference = String(request.body?.reference || '').trim().toUpperCase()
   const { rows } = await pool.query(
-    "UPDATE kinaara_participants SET status = 'upi_rejected', updated_at = NOW() WHERE payment_mode = 'upi_manual' AND payment_id = $1 AND status = 'upi_provisional' RETURNING id",
+    "UPDATE kinaara_participants SET status = 'upi_rejected', updated_at = NOW() WHERE payment_mode = 'upi_manual' AND payment_id = $1 AND (status = 'upi_provisional' OR (status = 'paid' AND auto_confirmed AND NOT admin_verified)) RETURNING id",
     [reference],
   )
   if (rows.length !== 1) return response.status(404).json({ error: 'No pending UPI payment matches that reference.' })
   participants.delete(rows[0].id)
   return response.json({ success: true })
+})
+
+app.post('/api/admin/checkin', async (request, response) => {
+  const failure = adminAuthError(request)
+  if (failure) return response.status(failure.status).json({ error: failure.error })
+  if (!pool) return response.status(500).json({ error: 'Database is not configured.' })
+
+  const code = String(request.body?.code || '').trim().toUpperCase()
+  if (!/^[A-Z0-9]{8}$/.test(code)) return response.status(400).json({ error: 'That is not a Kinaara ticket code.' })
+
+  const { rows } = await pool.query(
+    'SELECT id, name, status, checked_in_at FROM kinaara_participants WHERE ticket_code = $1',
+    [code],
+  )
+  if (rows.length !== 1) return response.status(404).json({ error: 'Ticket not found.' })
+  const guest = rows[0]
+  if (guest.status !== 'paid') return response.status(409).json({ error: 'This ticket is not confirmed.', name: guest.name })
+  if (guest.checked_in_at) return response.json({ ok: true, name: guest.name, alreadyCheckedIn: true, checkedInAt: guest.checked_in_at })
+
+  await pool.query('UPDATE kinaara_participants SET checked_in_at = NOW() WHERE id = $1', [guest.id])
+  return response.json({ ok: true, name: guest.name, alreadyCheckedIn: false })
+})
+
+app.post('/api/admin/test-email', async (request, response) => {
+  const failure = adminAuthError(request)
+  if (failure) return response.status(failure.status).json({ error: failure.error })
+
+  const transport = getMailTransport()
+  if (!transport) return response.status(503).json({ error: 'Email is not configured. Set SMTP_USER and SMTP_PASS (and SMTP_HOST for Brevo) in Railway.' })
+
+  const to = String(request.body?.to || '').trim().toLowerCase()
+  if (!EMAIL_PATTERN.test(to)) return response.status(400).json({ error: 'Enter a valid email address.' })
+
+  try {
+    await transport.sendMail(await buildConfirmationMail({ name: 'Test Guest', email: to }, 'TEST2468', '[TEST] '))
+    return response.json({ ok: true })
+  } catch (error) {
+    console.error('Test email failed:', error.message)
+    return response.status(502).json({ error: `The mail server refused it: ${error.message}` })
+  }
 })
 
 app.post('/api/create-order', async (request, response) => {
@@ -362,7 +593,7 @@ app.post('/api/create-order', async (request, response) => {
     amount: EVENT_AMOUNT,
     productinfo: PRODUCT_INFO,
     firstname: participant.name.replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 60) || 'Guest',
-    email: 'kinaarasafespace@gmail.com',
+    email: participant.email || 'kinaarasafespace@gmail.com',
     phone: '9152414173',
     surl: `${baseUrl}/api/payu/callback`,
     furl: `${baseUrl}/api/payu/callback`,
@@ -396,6 +627,7 @@ app.post('/api/payu/callback', async (request, response) => {
     return response.redirect(303, '/?payment=failed')
   }
   if (body.status !== 'success') return response.redirect(303, '/?payment=failed')
+  if (participant.status === 'paid') return response.redirect(303, '/?payment=success')
 
   participant.status = 'paid'
   participant.paymentId = body.mihpayid
@@ -414,6 +646,7 @@ app.post('/api/payu/callback', async (request, response) => {
   } catch (error) {
     console.error('Could not persist payment participant:', error.message)
   }
+  sendSeatConfirmedEmail(participantId, participant)
   return response.redirect(303, '/?payment=success')
 })
 
@@ -422,6 +655,11 @@ app.use((error, _request, response, next) => {
     return response.status(413).json({ error: 'That image is too large. Please upload a screenshot under 5 MB.' })
   }
   return next(error)
+})
+
+app.get('/admin.html', (_request, response, next) => {
+  response.set('Cache-Control', 'no-store')
+  next()
 })
 
 app.use(express.static(path.join(rootDir, 'dist')))

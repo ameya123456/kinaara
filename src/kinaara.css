@@ -458,3 +458,14 @@ main:focus { outline:none; }
 
 .upi-note { margin:0 0 12px !important; padding:10px 12px; border-left:3px solid var(--clay); background:#f1ebdd; font-size:14px !important; line-height:1.5; }
 .upi-utr input[type='file'] { height:auto; padding:10px; font-size:14px; letter-spacing:0; text-transform:none; }
+
+.participant-form .phone-field { grid-column:1 / -1; }
+
+.phone-field small { font-size:13px; text-transform:none; letter-spacing:0; color:#5b4a4e; }
+
+.phone-error { color:#a01d2f !important; font-weight:600; }
+.phone-ok { color:#2f6b3a !important; font-weight:600; }
+
+.participant-form .email-field { grid-column:1 / -1; }
+.email-field small { font-size:13px; text-transform:none; letter-spacing:0; color:#5b4a4e; }
+.email-fix { margin-left:4px; padding:2px 10px; min-height:32px; border:1px solid var(--ink); background:transparent; color:var(--ink); cursor:pointer; font-size:13px; }

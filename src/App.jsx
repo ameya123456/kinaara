@@ -52,6 +52,20 @@ const gatherings = [
   },
 ]
 
+const cleanWhatsapp = (value) => value.replace(/\D/g, '').slice(-10)
+const WHATSAPP_PATTERN = /^[6-9]\d{9}$/
+const cleanEmail = (value) => value.trim().toLowerCase()
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const EMAIL_TYPOS = {
+  'gmial.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmail.con': 'gmail.com', 'gmail.co': 'gmail.com',
+  'gmail.cmo': 'gmail.com', 'yaho.com': 'yahoo.com', 'yahoo.con': 'yahoo.com', 'yahho.com': 'yahoo.com',
+  'hotmial.com': 'hotmail.com', 'hotmail.con': 'hotmail.com', 'outlook.con': 'outlook.com', 'outlok.com': 'outlook.com',
+}
+const suggestEmail = (value) => {
+  const [local, domain] = cleanEmail(value).split('@')
+  return local && domain && EMAIL_TYPOS[domain] ? `${local}@${EMAIL_TYPOS[domain]}` : null
+}
+
 const pages = ['home', 'gathering', 'stories', 'about', 'join', 'contact']
 const getPage = () => {
   const name = window.location.hash.replace('#', '')
@@ -77,7 +91,7 @@ export default function App() {
   const [paymentStatus, setPaymentStatus] = useState('')
   const [paymentLoading, setPaymentLoading] = useState(false)
   const [showParticipantForm, setShowParticipantForm] = useState(false)
-  const [participant, setParticipant] = useState({ name: '', age: '', gender: '' })
+  const [participant, setParticipant] = useState({ name: '', age: '', gender: '', whatsapp: '', email: '', emailConfirm: '' })
 
   useEffect(() => {
     const onHashChange = () => {
@@ -144,6 +158,10 @@ export default function App() {
     && Number(participant.age) >= 18
     && Number(participant.age) <= 100
     && participant.gender
+    && WHATSAPP_PATTERN.test(cleanWhatsapp(participant.whatsapp))
+    && EMAIL_PATTERN.test(cleanEmail(participant.email))
+    && !suggestEmail(participant.email)
+    && cleanEmail(participant.email) === cleanEmail(participant.emailConfirm)
 
   const reserveSpot = () => {
     setPaymentStatus('')
@@ -159,6 +177,8 @@ export default function App() {
         name: participant.name.trim(),
         age: Number(participant.age),
         gender: participant.gender,
+        email: cleanEmail(participant.email),
+        whatsapp: cleanWhatsapp(participant.whatsapp),
         eventName: '31 January 2027 Kinaara Circle',
         status: 'payment_pending',
         photoConsent,
@@ -222,9 +242,14 @@ export default function App() {
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Could not submit your screenshot.')
-      setUpiStage('waiting')
       setShowParticipantForm(false)
-      setPaymentStatus('Thank you! Your screenshot is received and your seat is reserved. We are verifying your payment and will confirm shortly.')
+      if (result.status === 'paid') {
+        setUpiStage('success')
+        setPaymentStatus('Payment successful. Your Kinaara seat is confirmed.')
+      } else {
+        setUpiStage('waiting')
+        setPaymentStatus('Thank you! Your screenshot is received and your seat is reserved. We are verifying your payment and will confirm shortly.')
+      }
     } catch (error) {
       setUpiError(error.message || 'Could not submit your screenshot.')
     } finally {
@@ -564,6 +589,71 @@ export default function App() {
                   <option value="Prefer not to say">Prefer not to say</option>
                 </select>
               </label>
+              <label className="email-field">
+                <span>WhatsApp number</span>
+                <input
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  maxLength={20}
+                  value={participant.whatsapp}
+                  onChange={(event) => setParticipant((current) => ({ ...current, whatsapp: event.target.value }))}
+                  placeholder="10-digit WhatsApp number"
+                />
+                {participant.whatsapp !== '' && !WHATSAPP_PATTERN.test(cleanWhatsapp(participant.whatsapp)) && (
+                  <small className="phone-error" role="alert">Enter a valid 10-digit Indian mobile number.</small>
+                )}
+                {WHATSAPP_PATTERN.test(cleanWhatsapp(participant.whatsapp)) && (
+                  <small className="phone-ok" role="status">We may reach you on WhatsApp at +91 {cleanWhatsapp(participant.whatsapp).slice(0, 5)} {cleanWhatsapp(participant.whatsapp).slice(5)}.</small>
+                )}
+              </label>
+              <label className="email-field">
+                <span>Email address</span>
+                <input
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  value={participant.email}
+                  onChange={(event) => setParticipant((current) => ({ ...current, email: event.target.value }))}
+                  placeholder="you@example.com"
+                />
+                <small>Your seat confirmation and entry QR code will be emailed here.</small>
+              </label>
+              <label className="email-field">
+                <span>Re-enter email address</span>
+                <input
+                  type="email"
+                  inputMode="email"
+                  autoComplete="off"
+                  maxLength={254}
+                  value={participant.emailConfirm}
+                  onChange={(event) => setParticipant((current) => ({ ...current, emailConfirm: event.target.value }))}
+                  placeholder="Type the same email again"
+                  aria-invalid={participant.emailConfirm !== '' && cleanEmail(participant.email) !== cleanEmail(participant.emailConfirm)}
+                />
+                {participant.email !== '' && !EMAIL_PATTERN.test(cleanEmail(participant.email)) && (
+                  <small className="phone-error" role="alert">Enter a valid email address, like name@example.com.</small>
+                )}
+                {suggestEmail(participant.email) && (
+                  <small className="phone-error" role="alert">
+                    Did you mean {suggestEmail(participant.email)}?{' '}
+                    <button
+                      type="button"
+                      className="email-fix"
+                      onClick={() => setParticipant((current) => ({ ...current, email: suggestEmail(current.email) }))}
+                    >
+                      Use this
+                    </button>
+                  </small>
+                )}
+                {participant.emailConfirm !== '' && cleanEmail(participant.email) !== cleanEmail(participant.emailConfirm) && (
+                  <small className="phone-error" role="alert">The two email addresses do not match.</small>
+                )}
+                {EMAIL_PATTERN.test(cleanEmail(participant.email)) && !suggestEmail(participant.email) && cleanEmail(participant.email) === cleanEmail(participant.emailConfirm) && (
+                  <small className="phone-ok" role="status">We will email your confirmation to {cleanEmail(participant.email)}.</small>
+                )}
+              </label>
             </div>
             <div className="consent-section">
               <h3>Before you pay</h3>
@@ -593,7 +683,7 @@ export default function App() {
             {(!isParticipantValid || !agreedToGuideline || !photoConsent) && (
               <p className="form-hint" role="status">
                 To continue: {[
-                  !isParticipantValid && 'fill in your name, age (18+) and gender',
+                  !isParticipantValid && 'fill in your name, age (18+), gender, WhatsApp number and your email address (twice)',
                   (!agreedToGuideline || !photoConsent) && 'tick both boxes above',
                 ].filter(Boolean).join(' and ')}.
               </p>
