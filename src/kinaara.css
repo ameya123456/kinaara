@@ -471,3 +471,27 @@ main:focus { outline:none; }
 .email-fix { margin-left:4px; padding:2px 10px; min-height:32px; border:1px solid var(--ink); background:transparent; color:var(--ink); cursor:pointer; font-size:13px; }
 
 .form-venue-note { margin:-12px 0 18px; font-size:15px; color:#4f5a51; }
+
+/* Meet our team */
+.team { padding:72px 4.5% 96px; background:#faf8f1; }
+.team .eyebrow { color:var(--clay); }
+.team > h2 { margin:0 0 44px; font-family:'Lora',Georgia,serif; font-weight:500; font-size:clamp(36px,4.6vw,60px); line-height:1.15; }
+.founder { display:grid; grid-template-columns:minmax(280px,420px) minmax(0,1fr); gap:clamp(32px,5vw,72px); align-items:start; max-width:1100px; }
+.founder-photo { position:sticky; top:24px; margin:0; padding:14px 14px 0; background:#fff; border-radius:4px; box-shadow:0 18px 44px rgba(64,36,42,.2); transform:rotate(-1.5deg); }
+.founder-photo::before { content:''; position:absolute; inset:18px -16px -16px 18px; z-index:-1; border:2px solid var(--clay); border-radius:4px; opacity:.55; }
+.founder-photo img { width:100%; height:auto; aspect-ratio:732 / 733; object-fit:contain; background:#f5f0e8; border-radius:2px; }
+.founder-photo figcaption { display:flex; flex-direction:column; align-items:center; gap:2px; padding:16px 0 20px; text-align:center; }
+.founder-photo figcaption strong { font-family:'Lora',Georgia,serif; font-size:22px; font-weight:500; }
+.founder-photo figcaption span { font-size:13px; text-transform:uppercase; letter-spacing:1.4px; color:#5b4a4e; }
+.founder-story { max-width:640px; }
+.founder-story p { margin:0 0 20px; font-size:17px; line-height:1.75; color:#3a2a2e; }
+.founder-story .founder-lead { font-family:'Lora',Georgia,serif; font-size:clamp(21px,2.2vw,26px); font-weight:500; line-height:1.45; color:var(--ink); }
+.founder-story blockquote { margin:32px 0 0; padding:6px 0 6px 22px; border-left:3px solid var(--clay); font-family:'Lora',Georgia,serif; font-style:italic; font-size:clamp(19px,2vw,23px); line-height:1.6; color:var(--ink); }
+@media (max-width:820px) {
+  .team { padding:56px 20px 72px; }
+  .founder { grid-template-columns:1fr; gap:44px; }
+  .founder-photo { position:relative; top:0; width:min(420px,88%); margin:0 auto; }
+  .founder-photo::before { inset:16px -10px -12px 14px; }
+  .founder-story p { font-size:16px; }
+}
+@media (prefers-reduced-motion:reduce) { .founder-photo { transform:none; } }

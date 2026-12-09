@@ -66,7 +66,7 @@ const suggestEmail = (value) => {
   return local && domain && EMAIL_TYPOS[domain] ? `${local}@${EMAIL_TYPOS[domain]}` : null
 }
 
-const pages = ['home', 'gathering', 'stories', 'about', 'join', 'contact']
+const pages = ['home', 'gathering', 'stories', 'about', 'team', 'join', 'contact']
 const getPage = () => {
   const name = window.location.hash.replace('#', '')
   return pages.includes(name) ? name : 'home'
@@ -115,6 +115,7 @@ export default function App() {
       gathering: 'The Gathering — Kinaara Storytelling Circle',
       stories: 'Stories from Our Circles — Kinaara Mumbai',
       about: 'About Kinaara — A Space for Being Heard',
+      team: 'Meet Our Founder — Ameya Kanawade | Kinaara',
       join: 'Join a Circle — Reserve Your Seat | Kinaara',
       contact: 'Contact Kinaara — Ameya & Aditi',
     }
@@ -313,6 +314,7 @@ export default function App() {
           <a href="#gathering">The gathering</a>
           <a href="#stories">Stories</a>
           <a href="#about">About</a>
+          <a href="#team">Our team</a>
           <a href="#contact">Contact</a>
         </nav>
         <a className="brand" href="#top" aria-label="Kinaara home">
@@ -328,6 +330,7 @@ export default function App() {
           <a href="#gathering" onClick={() => setMenuOpen(false)}>The gathering</a>
           <a href="#stories" onClick={() => setMenuOpen(false)}>Stories</a>
           <a href="#about" onClick={() => setMenuOpen(false)}>About</a>
+          <a href="#team" onClick={() => setMenuOpen(false)}>Our team</a>
           <a href="#contact" onClick={() => setMenuOpen(false)}>Contact us</a>
           <a href="#join" onClick={() => setMenuOpen(false)}>Join a circle</a>
         </nav>
@@ -520,6 +523,40 @@ export default function App() {
         {paymentStatus && <p className="payment-status" role="status">{paymentStatus}</p>}
       </section>
 
+      )}
+
+      {page === 'team' && (
+        <section className="team" aria-labelledby="team-title">
+          <p className="eyebrow">Our team</p>
+          <h2 id="team-title">Meet Our Founder</h2>
+          <article className="founder">
+            <figure className="founder-photo">
+              <img
+                src="/team/ameya-kanawade.jpg"
+                width="732"
+                height="733"
+                alt="Ameya Kanawade, founder of Kinaara, smiling with his hand resting on his cheek"
+                decoding="async"
+              />
+              <figcaption>
+                <strong>Ameya Kanawade</strong>
+                <span>Founder, Kinaara</span>
+              </figcaption>
+            </figure>
+            <div className="founder-story">
+              <p className="founder-lead">Kinaara began with a simple thought: What if we could see people beyond the identities they carry in public?</p>
+              <p>The idea was never complicated. It was about creating a space where people could drop their social masks, speak freely, and share the stories that make them who they are.</p>
+              <p>The turning points, the trivial moments, the unexpected Eureka moments, the failures, the uncertainties, and everything in between. The stories we don&rsquo;t always get to tell, but perhaps need to tell the most.</p>
+              <p>At Kinaara, we want our narrators to speak their hearts out, without feeling the need to fit into an image or live up to an expectation.</p>
+              <p>And just as importantly, we want our audience to feel like they belong in every story they hear. To sit back, listen, relate, and discover pieces of their own lives in someone else&rsquo;s experiences.</p>
+              <p>Because sometimes, the most powerful thing a narrator can offer isn&rsquo;t advice or an extraordinary success story. It&rsquo;s the simple reassurance that someone else has been there too.</p>
+              <p>That realisation that our struggles, doubts, little victories, and seemingly ordinary moments are more common than we think can be incredibly inspiring.</p>
+              <p className="founder-lead">Kinaara is built on that feeling.</p>
+              <p>A place where stories bring people closer, commonalities replace comparisons, and nobody in the audience has to feel left out.</p>
+              <blockquote>Because perhaps what we need most today isn&rsquo;t another perfect story to admire, but an honest story we can see ourselves in.</blockquote>
+            </div>
+          </article>
+        </section>
       )}
 
       {page === 'contact' && (
@@ -779,6 +816,7 @@ export default function App() {
         <p>Every story deserves to be heard.</p>
         <div className="footer-links">
           <a href="https://instagram.com/kinaara_safespace" target="_blank" rel="noreferrer">@kinaara_safespace</a>
+          <a href="#team">Our team</a>
           <a href="#contact">Contact</a>
           <a href="mailto:kinaarasafespace@gmail.com">Email</a>
         </div>
