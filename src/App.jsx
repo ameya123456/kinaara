@@ -82,7 +82,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [agreedToGuideline, setAgreedToGuideline] = useState(false)
   const [photoConsent, setPhotoConsent] = useState(false)
-  const [payMethod, setPayMethod] = useState('payu')
+  const [payMethod, setPayMethod] = useState('upi')
   const [upiSession, setUpiSession] = useState(null)
   const [upiStage, setUpiStage] = useState('idle')
   const [upiCopied, setUpiCopied] = useState(false)
@@ -359,7 +359,7 @@ export default function App() {
           <a href="https://www.google.com/maps/search/?api=1&query=Trinity+Art+Commune+Versova+Mumbai" target="_blank" rel="noreferrer"><MapPin size={17} /> Trinity Art Commune, Versova, Mumbai</a>
         </div>
         <p className="cafe-note">Café attached to the studio for food &amp; beverages.</p>
-        <a className="join-button" href="#join">Reserve for ₹399 <ArrowRight size={17} /></a>
+        <button className="join-button" type="button" onClick={reserveSpot}>Reserve for ₹399 <ArrowRight size={17} /></button>
       </section>
       )}
 
@@ -689,8 +689,8 @@ export default function App() {
               </p>
             )}
             <div className="pay-methods" role="tablist" aria-label="Payment method">
-              <button type="button" role="tab" aria-selected={payMethod === 'payu'} className={payMethod === 'payu' ? 'active' : ''} onClick={() => setPayMethod('payu')}>Card / Net banking</button>
               <button type="button" role="tab" aria-selected={payMethod === 'upi'} className={payMethod === 'upi' ? 'active' : ''} onClick={() => { setPayMethod('upi'); setUpiError('') }}>Pay with UPI</button>
+              <button type="button" role="tab" aria-selected={payMethod === 'payu'} className={payMethod === 'payu' ? 'active' : ''} onClick={() => setPayMethod('payu')}>Card / Net banking</button>
             </div>
             {payMethod === 'payu' ? (
               <button
