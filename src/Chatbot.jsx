@@ -32,7 +32,7 @@ const topics = [
   {
     label: 'How to pay',
     keywords: ['pay', 'payment', 'upi', 'gpay', 'google pay', 'phonepe', 'paytm', 'card', 'netbanking', 'reserve', 'book', 'register', 'seat', 'join'],
-    answer: 'Open the Join page and press Reserve. Fill in your name, age and gender, tick the two boxes, then pay by card or net banking, or with UPI. For UPI, scan the QR or enter the UPI ID in any UPI app, pay ₹399, then upload a screenshot showing the transaction ID. If the screenshot checks pass, your seat is confirmed within seconds. Otherwise it is reserved and we verify it shortly. A confirmation is emailed to you once your seat is confirmed. Your seat is confirmed once we see the payment, and we email you a confirmation with a QR entry pass to show at the door.',
+    answer: 'Open the Join page and press Reserve. Fill in your name, age and gender, tick the two boxes, then continue to PayU checkout. PayU now supports UPI, cards and net banking. Your seat is confirmed once the payment succeeds, and we email you a confirmation with a QR entry pass to show at the door.',
   },
   {
     label: 'What is Kinaara?',

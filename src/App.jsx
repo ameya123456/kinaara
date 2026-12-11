@@ -82,12 +82,6 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [agreedToGuideline, setAgreedToGuideline] = useState(false)
   const [photoConsent, setPhotoConsent] = useState(false)
-  const [payMethod, setPayMethod] = useState('upi')
-  const [upiSession, setUpiSession] = useState(null)
-  const [upiStage, setUpiStage] = useState('idle')
-  const [upiCopied, setUpiCopied] = useState(false)
-  const [upiError, setUpiError] = useState('')
-  const [upiFile, setUpiFile] = useState(null)
   const [paymentStatus, setPaymentStatus] = useState('')
   const [paymentLoading, setPaymentLoading] = useState(false)
   const [showParticipantForm, setShowParticipantForm] = useState(false)
@@ -123,26 +117,6 @@ export default function App() {
   }, [page])
 
   useEffect(() => {
-    if (upiStage !== 'waiting' || !upiSession) return undefined
-    const timer = setInterval(async () => {
-      try {
-        const response = await fetch(`/api/payment-status/${upiSession.id}`)
-        const result = await response.json()
-        if (result.status === 'paid') {
-          setUpiStage('success')
-          setPaymentStatus('Payment successful. Your Kinaara seat is confirmed.')
-        } else if (result.status === 'upi_rejected') {
-          setUpiStage('rejected')
-          setPaymentStatus('We could not verify your UPI payment. Please contact Ameya on 9152414173 or Aditi on 7559490406.')
-        }
-      } catch {
-        // keep polling
-      }
-    }, 5000)
-    return () => clearInterval(timer)
-  }, [upiStage, upiSession])
-
-  useEffect(() => {
     if (lightboxIndex !== null && lightboxClose.current) lightboxClose.current.focus()
   }, [lightboxIndex])
 
@@ -169,7 +143,6 @@ export default function App() {
     setShowParticipantForm(true)
   }
 
-  const UPI_ID = 'ameya.kanawade-1@okaxis'
   const registerParticipant = async () => {
     const registrationResponse = await fetch('/api/register-participant', {
       method: 'POST',
@@ -188,74 +161,6 @@ export default function App() {
     const registration = await registrationResponse.json()
     if (!registrationResponse.ok) throw new Error(registration.error || 'Could not register participant.')
     return registration
-  }
-
-  const copyUpiId = async () => {
-    try {
-      await navigator.clipboard.writeText(UPI_ID)
-      setUpiCopied(true)
-      setTimeout(() => setUpiCopied(false), 2000)
-    } catch {
-      setUpiCopied(false)
-    }
-  }
-
-  const startUpi = async () => {
-    if (!agreedToGuideline || !photoConsent || !isParticipantValid || paymentLoading) return
-    setPaymentLoading(true)
-    setUpiError('')
-    try {
-      const registration = await registerParticipant()
-      setUpiSession({ id: registration.participant_id, reference: registration.reference })
-      setUpiStage('pay')
-    } catch (error) {
-      setUpiError(error.message || 'Could not start UPI payment.')
-    } finally {
-      setPaymentLoading(false)
-    }
-  }
-
-  const chooseUpiFile = (event) => {
-    const file = event.target.files?.[0] || null
-    setUpiError('')
-    if (file && !['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setUpiFile(null)
-      setUpiError('Please choose a JPG, PNG or WebP screenshot.')
-      return
-    }
-    if (file && file.size > 5 * 1024 * 1024) {
-      setUpiFile(null)
-      setUpiError('That image is over 5 MB. Please choose a smaller screenshot.')
-      return
-    }
-    setUpiFile(file)
-  }
-
-  const uploadScreenshot = async () => {
-    if (!upiSession || !upiFile || paymentLoading) return
-    setPaymentLoading(true)
-    setUpiError('')
-    try {
-      const response = await fetch(`/api/upi-screenshot?participant_id=${encodeURIComponent(upiSession.id)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': upiFile.type },
-        body: upiFile,
-      })
-      const result = await response.json()
-      if (!response.ok) throw new Error(result.error || 'Could not submit your screenshot.')
-      setShowParticipantForm(false)
-      if (result.status === 'paid') {
-        setUpiStage('success')
-        setPaymentStatus('Payment successful. Your Kinaara seat is confirmed.')
-      } else {
-        setUpiStage('waiting')
-        setPaymentStatus('Thank you! Your screenshot is received and your seat is reserved. We are verifying your payment and will confirm shortly.')
-      }
-    } catch (error) {
-      setUpiError(error.message || 'Could not submit your screenshot.')
-    } finally {
-      setPaymentLoading(false)
-    }
   }
 
   const startCheckout = async () => {
@@ -725,60 +630,14 @@ export default function App() {
                 ].filter(Boolean).join(' and ')}.
               </p>
             )}
-            <div className="pay-methods" role="tablist" aria-label="Payment method">
-              <button type="button" role="tab" aria-selected={payMethod === 'upi'} className={payMethod === 'upi' ? 'active' : ''} onClick={() => { setPayMethod('upi'); setUpiError('') }}>Pay with UPI</button>
-              <button type="button" role="tab" aria-selected={payMethod === 'payu'} className={payMethod === 'payu' ? 'active' : ''} onClick={() => setPayMethod('payu')}>Card / Net banking</button>
-            </div>
-            {payMethod === 'payu' ? (
-              <button
-                className="join-button checkout-button reservation-pay"
-                type="button"
-                disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || paymentLoading}
-                onClick={startCheckout}
-              >
-                {paymentLoading ? 'Opening checkout...' : 'Pay ₹399'} <ArrowRight size={17} />
-              </button>
-            ) : (
-              <div className="upi-panel">
-                <img src="/upi-qr.png" alt="UPI QR code to pay Ameya Kanawade ₹399" />
-                <div className="upi-details">
-                  <p>Scan with any UPI app and pay <strong>₹399</strong>.</p>
-                  <p className="upi-id">UPI ID: <strong>{UPI_ID}</strong> <button type="button" onClick={copyUpiId}>{upiCopied ? 'Copied' : 'Copy'}</button></p>
-                  <p>UPI number: <strong>9152414173</strong></p>
-                  {upiStage === 'idle' ? (
-                    <>
-                      {upiError && <p className="payment-status" role="alert">{upiError}</p>}
-                      <button
-                        className="join-button checkout-button"
-                        type="button"
-                        disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || paymentLoading}
-                        onClick={startUpi}
-                      >
-                        {paymentLoading ? 'Please wait...' : 'Continue with UPI'} <ArrowRight size={17} />
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <p className="upi-fallback">Scan the QR code or enter the UPI ID in any UPI app and pay ₹399. Then upload a screenshot of the completed payment.</p>
-                      <p className="upi-note" role="note"><strong>Note:</strong> the screenshot must clearly show the <strong>transaction ID</strong> (the 12-digit UPI reference / UTR), the amount ₹399 and the payee name. Open the payment details in your UPI app before taking it.</p>
-                      <label className="upi-utr">
-                        <span>Payment screenshot</span>
-                        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseUpiFile} />
-                      </label>
-                      {upiError && <p className="payment-status" role="alert">{upiError}</p>}
-                      <button
-                        className="join-button checkout-button"
-                        type="button"
-                        disabled={paymentLoading || !upiFile}
-                        onClick={uploadScreenshot}
-                      >
-                        {paymentLoading ? 'Checking your screenshot...' : 'Submit screenshot'} <ArrowRight size={17} />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
+            <button
+              className="join-button checkout-button reservation-pay"
+              type="button"
+              disabled={!isParticipantValid || !agreedToGuideline || !photoConsent || paymentLoading}
+              onClick={startCheckout}
+            >
+              {paymentLoading ? 'Opening PayU checkout...' : 'Pay ₹399 with PayU'} <ArrowRight size={17} />
+            </button>
           </div>
         </div>
       )}
